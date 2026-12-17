@@ -1,0 +1,37 @@
+# skica
+
+A fast pixel art editor and animator that runs in the browser.
+
+![skica with a sunrise animation open](assets/screenshot.png)
+
+## Features
+
+- **Drawing:** pencil with pixel-perfect strokes, eraser, fill, line, rectangle and ellipse, colour picker, selection and move. Brush size and shape, mirroring, and Shift-click for a straight line from where the last stroke ended.
+- **Animation:** layers with opacity and locking, frames with their own durations, and tags that play forward, in reverse or ping-pong. Onion skin and a live preview.
+- **Colour:** HSV picker with alpha, palettes from GIMP (`.gpl`), JASC (`.pal`) and plain hex files, or from the colours a sprite already uses.
+- **Export:** PNG at any whole scale, animated GIF, sprite sheets with JSON for game engines, and each frame as a PNG in a zip.
+- **Open:** PNG, WebP, BMP and JPEG images, the first frame of a GIF, palettes and hwfetch logos, by menu or by dropping them on the window. Images pasted from other apps land as a selection.
+- **Undo** for everything, and your work stays in the browser between visits. Nothing is uploaded anywhere.
+
+Press <kbd>?</kbd> for the keyboard shortcuts.
+
+## hwfetch logos
+
+skica opens and saves [hwfetch](https://github.com/nikolchaa/hwfetch) logo files. It shows the logo the way hwfetch prints it, two pixels to a character, beside sample info in the accent colour. Pick the accent from the logo's colours, set the distro IDs it stands for, and save it back as text. Logos are limited to 9 colours, and the preview says when a sprite has more.
+
+![The hwfetch logo dialog](assets/hwfetch.png)
+
+## Development
+
+```sh
+npm install
+npm run dev      # http://localhost:5173
+npm test
+npm run build    # static site in dist/
+```
+
+The editor itself lives in `src/lib` and has no dependencies; React only draws the panels around it.
+
+## Project files
+
+`.skica` files are JSON: size, palette, layers, frames and tags, with each cel's pixels run-length encoded and stored as base64.
