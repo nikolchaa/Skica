@@ -387,9 +387,9 @@ export function HwfetchDialog({ close }: { close: () => void }) {
         hwfetch draws two pixels per character, in up to {MAX_COLORS} colours. The first colour is its accent,
         used for the labels; palette order decides it.
       </p>
+      <TerminalPreview version={version} />
       <div className="grid gap-4 md:grid-cols-[1fr_15rem]">
         <div className="min-w-0 space-y-2">
-          <TerminalPreview version={version} fit={480} />
           {result.error ? (
             <p className="rounded-md border border-[#ff8f8f55] bg-[#ff8f8f14] p-3 text-[#ffb3b3]">
               {result.error}
