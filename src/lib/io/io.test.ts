@@ -49,7 +49,7 @@ describe('project files', () => {
   })
 
   it('reject other files', () => {
-    expect(() => parse('{"format":"other"}')).toThrow(/not a skica/)
+    expect(() => parse('{"format":"other"}')).toThrow(/not a Skica/)
   })
 })
 

@@ -28,8 +28,8 @@ export function MenuBar({ commands }: { commands: Commands }) {
   return (
     <nav ref={ref} className="flex h-9 shrink-0 items-center gap-1 border-b border-ink-700 bg-ink-850 px-2">
       <span className="mr-2 flex items-center gap-1.5 pl-1 font-semibold tracking-tight text-ink-100">
-        <img src="/favicon.svg" alt="" className="size-4" />
-        skica
+        <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-4" />
+        Skica
       </span>
       {MENUS.map((menu, i) => (
         <div key={menu.label} className="relative">

@@ -43,8 +43,8 @@ export function serialize(sprite: Sprite): string {
 
 export function parse(text: string): Sprite {
   const file = JSON.parse(text) as ProjectFile
-  if (file.format !== 'skica') throw new Error('This is not a skica file')
-  if (file.version !== 1) throw new Error(`skica file version ${file.version} is newer than this editor`)
+  if (file.format !== 'skica') throw new Error('This is not a Skica file')
+  if (file.version !== 1) throw new Error(`Skica file version ${file.version} is newer than this editor`)
   if (!(file.width > 0 && file.height > 0)) throw new Error('The file has no canvas size')
 
   const sprite = new Sprite(file.width, file.height)

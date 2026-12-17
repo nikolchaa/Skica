@@ -95,7 +95,7 @@ export function saveProject(editor: Editor, choose = false) {
     const name = stem(editor.name) + EXTENSION
     if (projectHandle && !choose) await write(projectHandle, blob)
     else {
-      const handle = await save(blob, name, 'skica project', EXTENSION)
+      const handle = await save(blob, name, 'Skica project', EXTENSION)
       if (handle) {
         projectHandle = handle
         editor.name = stem(handle.name)
@@ -130,7 +130,7 @@ export function openAny(editor: Editor, file: File) {
     if (extension === EXTENSION) sprite = parse(await file.text())
     else if (extension === '.txt') sprite = parseLogo(await file.text())
     else if (file.type.startsWith('image/')) sprite = await imageSprite(file)
-    else throw new Error(`skica can't open ${extension} files`)
+    else throw new Error(`Skica can't open ${extension} files`)
     projectHandle = null
     editor.load(sprite, stem(file.name))
     editor.say(`Opened ${file.name}`)
@@ -140,7 +140,7 @@ export function openAny(editor: Editor, file: File) {
 export async function imageRaster(file: Blob): Promise<Raster> {
   const bitmap = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
   const { width, height } = bitmap
-  if (width > 2048 || height > 2048) throw new Error('skica opens images up to 2048 × 2048 pixels')
+  if (width > 2048 || height > 2048) throw new Error('Skica opens images up to 2048 × 2048 pixels')
   const ctx = new OffscreenCanvas(width, height).getContext('2d')!
   ctx.drawImage(bitmap, 0, 0)
   bitmap.close()

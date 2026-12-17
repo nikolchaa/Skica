@@ -1,8 +1,8 @@
-# skica
+# Skica
 
 A fast pixel art editor and animator that runs in the browser.
 
-![skica with a sunrise animation open](assets/screenshot.png)
+![Skica with a sunrise animation open](assets/screenshot.png)
 
 ## Features
 
@@ -17,7 +17,7 @@ Press <kbd>?</kbd> for the keyboard shortcuts.
 
 ## hwfetch logos
 
-skica opens and saves [hwfetch](https://github.com/nikolchaa/hwfetch) logo files. It shows the logo the way hwfetch prints it, two pixels to a character, beside sample info in the accent colour. Pick the accent from the logo's colours, set the distro IDs it stands for, and save it back as text. Logos are limited to 9 colours, and the preview says when a sprite has more.
+Skica opens and saves [hwfetch](https://github.com/nikolchaa/hwfetch) logo files. It shows the logo the way hwfetch prints it, two pixels to a character, beside sample info in the accent colour. Pick the accent from the logo's colours, set the distro IDs it stands for, and save it back as text. Logos are limited to 9 colours, and the preview says when a sprite has more.
 
 ![The hwfetch logo dialog](assets/hwfetch.png)
 
