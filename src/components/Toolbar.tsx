@@ -1,4 +1,5 @@
 import {
+  Check as Check2,
   Circle,
   Eraser,
   FlipHorizontal,
@@ -18,6 +19,8 @@ import {
   Slash,
   Square,
   SquareDashed,
+  WandSparkles,
+  X,
   Undo2,
   type LucideIcon,
 } from 'lucide-react'
@@ -25,7 +28,7 @@ import { useEditor } from '@/hooks/useEditor'
 import type { ToolId } from '@/lib/editor'
 import { editor } from '@/lib/store'
 import type { Commands } from './commands'
-import { Check, IconButton, NumberField } from './ui'
+import { Check, cx, IconButton, NumberField } from './ui'
 
 const TOOLS: [ToolId, LucideIcon, keyof Commands][] = [
   ['pencil', Pencil, 'pencil'],
@@ -36,6 +39,7 @@ const TOOLS: [ToolId, LucideIcon, keyof Commands][] = [
   ['rect', Square, 'rect'],
   ['ellipse', Circle, 'ellipse'],
   ['select', SquareDashed, 'select'],
+  ['wand', WandSparkles, 'wand'],
   ['move', Move, 'move'],
   ['pan', Hand, 'pan'],
 ]
@@ -88,16 +92,22 @@ export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanel
   const grid = useEditor((e) => e.grid)
   const onion = useEditor((e) => e.onion)
   const zoom = useEditor((e) => e.view.zoom)
+  const mode = useEditor((e) => e.selectMode)
+  const tolerance = useEditor((e) => e.tolerance)
+  const contiguous = useEditor((e) => e.contiguous)
+  const sampleAll = useEditor((e) => e.sampleAll)
   useEditor((e) => e.version)
   const canUndo = editor.history.canUndo
   const canRedo = editor.history.canRedo
+  const transform = editor.transform
 
   const brushed = tool === 'pencil' || tool === 'eraser' || tool === 'line'
   const hint: Partial<Record<ToolId, string>> = {
     fill: 'Alt-click fills that colour everywhere',
     picker: 'Right-click picks the second colour; Alt picks from this layer only',
-    select: 'Drag to select; click to deselect',
-    move: 'Drag to move the selection, or the whole layer',
+    select: 'Shift adds to the selection, Alt takes away, both keep the overlap',
+    wand: 'Click a colour to select it; Shift adds, Alt takes away',
+    move: 'Drag inside to move, a handle to scale (Shift keeps proportions), outside to turn (Shift snaps)',
     pan: 'Or hold Space, or drag with the middle button',
   }
 
@@ -150,7 +160,60 @@ export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanel
           />
         </div>
       )}
-      {hint[tool] && <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>}
+      {(tool === 'select' || tool === 'wand') && (
+        <div className="flex shrink-0 rounded-md bg-ink-900 p-0.5">
+          {(
+            [
+              ['replace', 'New'],
+              ['add', 'Add'],
+              ['subtract', 'Subtract'],
+              ['intersect', 'Intersect'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => editor.set('selectMode', id)}
+              className={cx(
+                'h-6 rounded px-2 text-[12px]',
+                mode === id ? 'bg-ink-600 text-ink-100' : 'text-ink-400 hover:text-ink-100',
+              )}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+      {tool === 'wand' && (
+        <>
+          <NumberField
+            label="Tolerance"
+            value={tolerance}
+            min={0}
+            max={255}
+            onChange={(v) => editor.set('tolerance', v)}
+          />
+          <Check checked={contiguous} onChange={(v) => editor.set('contiguous', v)}>
+            Connected only
+          </Check>
+          <Check checked={sampleAll} onChange={(v) => editor.set('sampleAll', v)}>
+            All layers
+          </Check>
+        </>
+      )}
+      {tool === 'move' && transform && (
+        <div className="flex shrink-0 items-center gap-2">
+          <span className="text-ink-300 tabular-nums">
+            {Math.round(((((transform.angle * 180) / Math.PI) % 360) + 360) % 360)}° ·{' '}
+            {Math.round(transform.sx * 100)}% × {Math.round(transform.sy * 100)}%
+          </span>
+          <IconButton icon={Check2} label="Apply (Enter)" onClick={() => editor.apply()} />
+          <IconButton icon={X} label="Cancel (Esc)" onClick={() => editor.cancelTransform()} />
+        </div>
+      )}
+      {hint[tool] && !(tool === 'move' && transform) && (
+        <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>
+      )}
 
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <IconButton icon={Grid3x3} label="Pixel grid" active={grid} onClick={commands.grid.run} />

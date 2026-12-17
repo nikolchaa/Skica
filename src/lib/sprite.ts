@@ -27,6 +27,13 @@ export interface Tag {
   direction: Direction
 }
 
+/** A line across the canvas at a pixel boundary: `x` runs top to bottom, `y` side to side. */
+export interface Guide {
+  id: string
+  axis: 'x' | 'y'
+  at: number
+}
+
 export interface Snapshot {
   width: number
   height: number
@@ -35,6 +42,8 @@ export interface Snapshot {
   tags: Tag[]
   palette: Color[]
   match: string[]
+  guides: Guide[]
+  tile: { w: number; h: number }
   cels: Map<string, Raster>
 }
 
@@ -58,6 +67,8 @@ export class Sprite {
   palette: Color[] = []
   /** os-release IDs hwfetch should pick this logo for. */
   match: string[] = []
+  guides: Guide[] = []
+  tile = { w: 8, h: 8 }
   private cels = new Map<string, Raster>()
 
   constructor(
@@ -98,6 +109,8 @@ export class Sprite {
       tags: this.tags,
       palette: this.palette,
       match: this.match,
+      guides: this.guides,
+      tile: this.tile,
       cels: new Map(this.cels),
     }
   }
@@ -110,6 +123,8 @@ export class Sprite {
     this.tags = s.tags
     this.palette = s.palette
     this.match = s.match
+    this.guides = s.guides
+    this.tile = s.tile
     this.cels = new Map(s.cels)
   }
 }

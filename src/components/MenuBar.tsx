@@ -8,8 +8,6 @@ export function MenuBar({ commands }: { commands: Commands }) {
   const [open, setOpen] = useState<number | null>(null)
   const ref = useRef<HTMLElement>(null)
   const [at, setAt] = useState<DOMRect | null>(null)
-  const name = useEditor((e) => e.name)
-  const saved = useEditor((e) => e.saved)
   useEditor((e) => e.version)
 
   useEffect(() => {
@@ -91,13 +89,6 @@ export function MenuBar({ commands }: { commands: Commands }) {
           )}
         </div>
       ))}
-      <span
-        className="ml-auto hidden truncate pr-1 text-ink-400 sm:inline"
-        title={saved ? 'Saved' : 'Not saved to a file yet'}
-      >
-        {name}
-        {!saved && <span className="ml-1 text-accent">•</span>}
-      </span>
     </nav>
   )
 }

@@ -6,7 +6,10 @@ A fast pixel art editor and animator that runs in the browser.
 
 ## Features
 
-- **Drawing:** pencil with pixel-perfect strokes, eraser, fill, line, rectangle and ellipse, colour picker, selection and move, and turning or flipping what's selected. Brush size and shape, mirroring, and Shift-click for a straight line from where the last stroke ended.
+- **Drawing:** pencil with pixel-perfect strokes, eraser, fill, line, rectangle and ellipse, and colour picker. Brush size and shape, mirroring, and Shift-click for a straight line from where the last stroke ended.
+- **Selecting:** rectangles and a magic wand, with Shift adding, Alt taking away and both keeping the overlap. The Move tool lifts what's selected as floating pixels: drag inside to move them, a handle to scale, outside to turn; Enter puts them down and Esc puts them back.
+- **Guides:** rulers along the canvas to pull guides from, a tile grid every so many pixels, and centre lines.
+- **Tabs:** any number of sprites open at once, each kept in the browser between visits. Closed ones wait under File → Backups.
 - **Animation:** layers with opacity and locking, frames with their own durations, and tags that play forward, in reverse or ping-pong. Onion skin and a live preview.
 - **Colour:** HSV picker with alpha, palettes from GIMP (`.gpl`), JASC (`.pal`) and plain hex files, or from the colours a sprite already uses.
 - **Export:** PNG at any whole scale, animated GIF, sprite sheets with JSON for game engines, and each frame as a PNG in a zip.

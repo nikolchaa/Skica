@@ -1,6 +1,7 @@
-import { Check as CheckIcon, Copy, FolderOpen, Save, X } from 'lucide-react'
+import { Check as CheckIcon, Copy, FolderOpen, Save, Trash2, X } from 'lucide-react'
 import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useEditor } from '@/hooks/useEditor'
+import { type Backup, deleteBackup, listBackups, openBackup } from '@/lib/autosave'
 import { toHex } from '@/lib/color'
 import {
   exportImage,
@@ -121,7 +122,6 @@ export function NewSpriteDialog({ close }: { close: () => void }) {
   const [width, setWidth] = useState(editor.sprite.width)
   const [height, setHeight] = useState(editor.sprite.height)
   const [background, setBackground] = useState<'clear' | 'secondary'>('clear')
-  const saved = useEditor((e) => e.saved)
 
   const create = () => {
     const sprite = new Sprite(width, height)
@@ -131,7 +131,7 @@ export function NewSpriteDialog({ close }: { close: () => void }) {
       cel.data.fill(editor.secondary)
       sprite.setCel(sprite.layers[0], sprite.frames[0], cel)
     }
-    editor.load(sprite, 'untitled')
+    editor.open(sprite, editor.untitled())
     close()
   }
 
@@ -184,9 +184,7 @@ export function NewSpriteDialog({ close }: { close: () => void }) {
           ]}
         />
       </div>
-      <p className="text-ink-400">
-        The palette carries over.{!saved && ' Changes that are not saved to a file will be lost.'}
-      </p>
+      <p className="text-ink-400">It opens in a new tab, with this palette.</p>
     </Modal>
   )
 }
@@ -503,6 +501,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
       'rect',
       'ellipse',
       'select',
+      'wand',
       'move',
       'pan',
       'swap',
@@ -512,7 +511,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
   ],
   ['File', ['new', 'open', 'save', 'saveAs', 'export', 'hwfetch']],
   ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteImage', 'clear', 'selectAll', 'deselect']],
-  ['Rotate and flip', ['turnCw', 'turnCcw', 'turnFlipH', 'turnFlipV']],
+  ['Rotate and flip', ['turnCw', 'turnCcw', 'turnFlipH', 'turnFlipV', 'transform']],
   [
     'Frames and layers',
     ['newFrame', 'duplicateFrame', 'previousFrame', 'nextFrame', 'play', 'onion', 'newLayer', 'mergeDown'],
@@ -621,8 +620,7 @@ export function PasteDialog({ source, close }: { source: Raster; close: () => vo
     close()
   }
   const newSprite = () => {
-    if (!editor.saved && !confirm(`Start a new sprite and lose the changes to ${editor.name}?`)) return
-    editor.load(spriteFrom(result), 'pasted')
+    editor.open(spriteFrom(result), editor.untitled())
     close()
   }
 
@@ -729,6 +727,84 @@ export function PasteDialog({ source, close }: { source: Raster; close: () => vo
           </Check>
         </div>
       </div>
+    </Modal>
+  )
+}
+
+export function TileDialog({ close }: { close: () => void }) {
+  const [w, setW] = useState(editor.sprite.tile.w)
+  const [h, setH] = useState(editor.sprite.tile.h)
+  return (
+    <Modal
+      title="Tile grid"
+      close={close}
+      onSubmit={() => {
+        editor.setTile(w, h)
+        editor.set('tileGrid', true)
+        close()
+      }}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" primary>
+            Show
+          </Button>
+        </>
+      }
+    >
+      <div className="flex gap-4">
+        <NumberField label="Width" value={w} min={1} max={512} onChange={setW} suffix="px" />
+        <NumberField label="Height" value={h} min={1} max={512} onChange={setH} suffix="px" />
+      </div>
+      <p className="text-ink-400">
+        A line every {w} × {h} pixels, kept with the sprite.
+      </p>
+    </Modal>
+  )
+}
+
+export function BackupsDialog({ close }: { close: () => void }) {
+  const [list, setList] = useState<Backup[] | null>(null)
+  const refresh = () => void listBackups(editor).then(setList)
+  useEffect(refresh, [])
+  return (
+    <Modal title="Backups" close={close} wide footer={<Button onClick={close}>Done</Button>}>
+      <p className="text-ink-400">
+        Every tab is kept in this browser as you work. These are the ones that are closed, newest first; the
+        last {40} stay.
+      </p>
+      {list === null ? (
+        <p className="text-ink-400">Looking…</p>
+      ) : list.length === 0 ? (
+        <p className="text-ink-300">Nothing yet. Closing a tab puts it here.</p>
+      ) : (
+        <ul className="divide-y divide-ink-700 rounded-md border border-ink-700">
+          {list.map((b) => (
+            <li key={b.id} className="flex items-center gap-3 px-3 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-ink-100">{b.name}</p>
+                <p className="text-[12px] text-ink-400 tabular-nums">
+                  {b.width} × {b.height} · {new Date(b.updated).toLocaleString()}
+                </p>
+              </div>
+              <Button
+                onClick={() => {
+                  void openBackup(editor, b.id).then(close)
+                }}
+              >
+                Open
+              </Button>
+              <IconButton
+                icon={Trash2}
+                label={`Delete ${b.name}`}
+                onClick={() => {
+                  void deleteBackup(b.id).then(refresh)
+                }}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
     </Modal>
   )
 }

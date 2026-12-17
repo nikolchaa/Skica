@@ -6,15 +6,18 @@ import {
   CanvasSizeDialog,
   ExportDialog,
   HwfetchDialog,
+  BackupsDialog,
   NewSpriteDialog,
   PasteDialog,
   ShortcutsDialog,
+  TileDialog,
 } from '@/components/Dialogs'
 import { LayersPanel } from '@/components/LayersPanel'
 import { MenuBar } from '@/components/MenuBar'
 import { PalettePanel } from '@/components/PalettePanel'
 import { PreviewPanel } from '@/components/PreviewPanel'
 import { StatusBar } from '@/components/StatusBar'
+import { Tabs } from '@/components/Tabs'
 import { Timeline } from '@/components/Timeline'
 import { OptionsBar, Toolbar } from '@/components/Toolbar'
 import { cx } from '@/components/ui'
@@ -40,13 +43,8 @@ export function App() {
   useEffect(() => {
     let stop = () => {}
     let cancelled = false
-    void restore().then((saved) => {
-      if (cancelled) return
-      if (saved) {
-        editor.load(saved.sprite, saved.name)
-        editor.saved = saved.saved
-      }
-      stop = autosave(editor)
+    void restore(editor).then(() => {
+      if (!cancelled) stop = autosave(editor)
     })
     return () => {
       cancelled = true
@@ -72,6 +70,7 @@ export function App() {
       }}
     >
       <MenuBar commands={commands} />
+      <Tabs onNew={() => setDialog('new')} />
       <OptionsBar commands={commands} onPanels={() => setPanels((open) => !open)} />
       <div className="flex min-h-0 flex-1">
         <Toolbar commands={commands} />
@@ -102,6 +101,8 @@ export function App() {
       {dialog === 'export' && <ExportDialog close={close} />}
       {dialog === 'hwfetch' && <HwfetchDialog close={close} />}
       {dialog === 'shortcuts' && <ShortcutsDialog close={close} commands={commands} />}
+      {dialog === 'tile' && <TileDialog close={close} />}
+      {dialog === 'backups' && <BackupsDialog close={close} />}
       {incoming && <PasteDialog source={incoming} close={closePaste} />}
       {dragging && (
         <div className="pointer-events-none fixed inset-3 z-40 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-accent-soft">

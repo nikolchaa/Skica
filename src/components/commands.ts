@@ -3,7 +3,7 @@ import { editor } from '@/lib/store'
 import type { ToolId } from '@/lib/editor'
 import { fitView, viewport, zoomAt } from './Canvas'
 
-export type DialogName = 'new' | 'export' | 'canvas' | 'hwfetch' | 'shortcuts' | null
+export type DialogName = 'new' | 'export' | 'canvas' | 'hwfetch' | 'shortcuts' | 'tile' | 'backups' | null
 
 export interface Command {
   label: string
@@ -30,6 +30,8 @@ export function commands(open: (dialog: DialogName) => void) {
     export: { label: 'Export…', keys: 'Ctrl+E', run: () => open('export') },
     hwfetch: { label: 'hwfetch logo…', keys: 'Ctrl+Shift+E', run: () => open('hwfetch') },
     exportLogo: { label: 'Save hwfetch logo', run: () => void exportLogo(e) },
+    backups: { label: 'Backups…', run: () => open('backups') },
+    closeTab: { label: 'Close tab', run: () => e.close(e.current) },
 
     undo: { label: 'Undo', keys: 'Ctrl+Z', run: () => e.undo(), enabled: () => e.history.canUndo },
     redo: { label: 'Redo', keys: 'Ctrl+Y', run: () => e.redo(), enabled: () => e.history.canRedo },
@@ -62,8 +64,8 @@ export function commands(open: (dialog: DialogName) => void) {
     escape: {
       label: 'Deselect',
       keys: 'Escape',
-      run: () => e.deselect(),
-      enabled: () => e.selection !== null,
+      run: () => (e.transform ? e.cancelTransform() : e.deselect()),
+      enabled: () => e.selection !== null || e.transform !== null,
     },
 
     canvasSize: { label: 'Canvas size…', run: () => open('canvas') },
@@ -78,6 +80,7 @@ export function commands(open: (dialog: DialogName) => void) {
     turnHalf: { label: 'Rotate 180°', run: () => e.turn('half') },
     turnFlipH: { label: 'Flip horizontally', keys: 'Shift+H', run: () => e.turn('flipH') },
     turnFlipV: { label: 'Flip vertically', keys: 'Shift+V', run: () => e.turn('flipV') },
+    transform: { label: 'Free transform', keys: 'Shift+T', run: () => e.set('tool', 'move') },
 
     newLayer: { label: 'New layer', keys: 'Shift+N', run: () => e.addLayer() },
     duplicateLayer: { label: 'Duplicate layer', run: () => e.duplicateLayer() },
@@ -110,11 +113,26 @@ export function commands(open: (dialog: DialogName) => void) {
       keys: '.',
       run: () => e.set('frameIndex', (e.frameIndex + 1) % e.sprite.frames.length),
     },
-    play: { label: 'Play', keys: 'Enter', run: () => e.set('playing', !e.playing), checked: () => e.playing },
+    play: {
+      label: 'Play',
+      keys: 'Enter',
+      // Enter puts down floating pixels first.
+      run: () => (e.transform ? e.apply() : e.set('playing', !e.playing)),
+      checked: () => e.playing,
+    },
     newTag: { label: 'Tag this frame', run: () => e.addTag(e.frameIndex, e.frameIndex) },
 
     grid: { label: 'Pixel grid', keys: "Ctrl+'", run: () => e.set('grid', !e.grid), checked: () => e.grid },
     onion: { label: 'Onion skin', keys: 'O', run: () => e.set('onion', !e.onion), checked: () => e.onion },
+    tileGrid: { label: 'Tile grid', run: () => e.set('tileGrid', !e.tileGrid), checked: () => e.tileGrid },
+    tileSize: { label: 'Tile grid size…', run: () => open('tile') },
+    rulers: { label: 'Rulers and guides', run: () => e.set('rulers', !e.rulers), checked: () => e.rulers },
+    centre: { label: 'Centre lines', run: () => e.set('centre', !e.centre), checked: () => e.centre },
+    clearGuides: {
+      label: 'Clear guides',
+      run: () => e.clearGuides(),
+      enabled: () => e.sprite.guides.length > 0,
+    },
     zoomIn: { label: 'Zoom in', keys: '+', run: () => zoomAt(1, viewport.width / 2, viewport.height / 2) },
     zoomOut: { label: 'Zoom out', keys: '-', run: () => zoomAt(-1, viewport.width / 2, viewport.height / 2) },
     fit: {
@@ -133,6 +151,7 @@ export function commands(open: (dialog: DialogName) => void) {
     rect: tool('rect', 'Rectangle', 'R'),
     ellipse: tool('ellipse', 'Ellipse', 'C'),
     select: tool('select', 'Select', 'M'),
+    wand: tool('wand', 'Magic wand', 'W'),
     move: tool('move', 'Move', 'V'),
     pan: tool('pan', 'Hand', 'H'),
     swap: {
@@ -160,7 +179,23 @@ export function commands(open: (dialog: DialogName) => void) {
 export type Commands = ReturnType<typeof commands>
 
 export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
-  { label: 'File', items: ['new', 'open', '-', 'save', 'saveAs', '-', 'export', 'hwfetch', 'exportLogo'] },
+  {
+    label: 'File',
+    items: [
+      'new',
+      'open',
+      '-',
+      'save',
+      'saveAs',
+      '-',
+      'export',
+      'hwfetch',
+      'exportLogo',
+      '-',
+      'backups',
+      'closeTab',
+    ],
+  },
   {
     label: 'Edit',
     items: [
@@ -178,6 +213,7 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
       'turnHalf',
       'turnFlipH',
       'turnFlipV',
+      'transform',
       '-',
       'selectAll',
       'deselect',
@@ -208,7 +244,23 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
       'newTag',
     ],
   },
-  { label: 'View', items: ['grid', 'onion', '-', 'zoomIn', 'zoomOut', 'fit'] },
+  {
+    label: 'View',
+    items: [
+      'grid',
+      'tileGrid',
+      'tileSize',
+      'onion',
+      '-',
+      'rulers',
+      'centre',
+      'clearGuides',
+      '-',
+      'zoomIn',
+      'zoomOut',
+      'fit',
+    ],
+  },
   { label: 'Help', items: ['shortcuts'] },
 ]
 

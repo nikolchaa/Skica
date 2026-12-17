@@ -12,6 +12,8 @@ interface ProjectFile {
   height: number
   palette: string[]
   match?: string[]
+  guides?: { axis: 'x' | 'y'; at: number }[]
+  tile?: { w: number; h: number }
   layers: { name: string; visible: boolean; locked: boolean; opacity: number }[]
   frames: { duration: number }[]
   tags: { name: string; from: number; to: number; direction: Direction }[]
@@ -26,6 +28,8 @@ export function serialize(sprite: Sprite): string {
     height: sprite.height,
     palette: sprite.palette.map((c) => toHex(c)),
     match: sprite.match,
+    guides: sprite.guides.map(({ axis, at }) => ({ axis, at })),
+    tile: sprite.tile,
     layers: sprite.layers.map(({ name, visible, locked, opacity }) => ({ name, visible, locked, opacity })),
     frames: sprite.frames.map(({ duration }) => ({ duration })),
     tags: sprite.tags.map(({ name, from, to, direction }) => ({ name, from, to, direction })),
@@ -50,6 +54,8 @@ export function parse(text: string): Sprite {
   const sprite = new Sprite(file.width, file.height)
   sprite.palette = file.palette.map(parseHex).filter((c) => c !== null)
   sprite.match = file.match ?? []
+  sprite.guides = (file.guides ?? []).map((g) => ({ id: uid(), axis: g.axis, at: g.at }))
+  if (file.tile) sprite.tile = file.tile
   sprite.layers = file.layers.map((l) => ({
     ...newLayer(l.name),
     visible: l.visible,

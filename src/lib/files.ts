@@ -24,8 +24,8 @@ type SavePicker = (options: {
   types: { description: string; accept: Record<string, string[]> }[]
 }) => Promise<FileHandle>
 
-/** Where Ctrl+S writes once a project has been saved somewhere, where the browser allows it. */
-let projectHandle: FileHandle | null = null
+/** Where Ctrl+S writes for each tab once it's been saved somewhere, where the browser allows it. */
+const handles = new Map<string, FileHandle>()
 
 const stem = (name: string) => name.replace(/\.[^.]+$/, '')
 
@@ -94,12 +94,13 @@ export function saveProject(editor: Editor, choose = false) {
   return attempt(editor, async () => {
     const blob = new Blob([serialize(editor.sprite)], { type: 'application/json' })
     const name = stem(editor.name) + EXTENSION
-    if (projectHandle && !choose) await write(projectHandle, blob)
+    const known = handles.get(editor.docId)
+    if (known && !choose) await write(known, blob)
     else {
       const handle = await save(blob, name, 'Skica project', EXTENSION)
       if (handle) {
-        projectHandle = handle
-        editor.name = stem(handle.name)
+        handles.set(editor.docId, handle)
+        editor.rename(stem(handle.name))
       }
     }
     editor.saved = true
@@ -132,14 +133,13 @@ export function openAny(editor: Editor, file: File) {
       editor.set('incoming', picture)
       return
     }
-    if (!editor.saved && !confirm(`Open ${file.name} and lose the changes to ${editor.name}?`)) return
     let sprite: Sprite
     if (extension === EXTENSION) sprite = parse(await file.text())
     else if (extension === '.txt') sprite = parseLogo(await file.text())
     else if (picture) sprite = spriteFrom(picture)
     else throw new Error(`Skica can't open ${extension} files`)
-    projectHandle = null
-    editor.load(sprite, stem(file.name))
+    if (editor.pristine()) editor.load(sprite, stem(file.name))
+    else editor.open(sprite, stem(file.name))
     editor.say(`Opened ${file.name}`)
   })
 }

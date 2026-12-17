@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import { brush } from '@/lib/draw'
+import type { Grip } from '@/lib/editor'
 import { clip, type Raster } from '@/lib/raster'
+import { outline, type Selection } from '@/lib/selection'
 import { composite } from '@/lib/render'
 import { editor } from '@/lib/store'
 
@@ -42,6 +44,20 @@ function paint(target: OffscreenCanvas, raster: Raster) {
   target.getContext('2d')!.putImageData(new ImageData(bytes, raster.width, raster.height), 0, 0)
 }
 
+const RULER = 18
+
+const ROTATE =
+  "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path d='M6 14a7 7 0 1 1 3 5' fill='none' stroke='white' stroke-width='4'/><path d='M6 14a7 7 0 1 1 3 5' fill='none' stroke='black' stroke-width='2'/><path d='M2 12l4 3 3-4' fill='none' stroke='black' stroke-width='2'/></svg>\") 12 12, alias"
+
+/** A resize arrow pointing the way a handle pulls, turned with the box. */
+function cursorFor(grip: Grip, angle: number) {
+  if (grip.kind === 'move') return 'move'
+  if (grip.kind === 'rotate') return ROTATE
+  const turn = Math.atan2(grip.iy, grip.ix) + angle
+  const step = ((Math.round(turn / (Math.PI / 4)) % 4) + 4) % 4
+  return ['ew-resize', 'nwse-resize', 'ns-resize', 'nesw-resize'][step]
+}
+
 export function Canvas() {
   const wrapRef = useRef<HTMLDivElement>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -60,10 +76,15 @@ export function Canvas() {
     let ants = 0
     let width = 0
     let height = 0
-    let fittedFor: unknown = null
+    const fitted = new WeakSet<object>()
     let space = false
     let pan: { x: number; y: number; vx: number; vy: number } | null = null
     let wheel = 0
+    // A guide being dragged out of a ruler or along it; `id` once it exists.
+    let guide: { id?: string; axis: 'x' | 'y'; at: number } | null = null
+    let antsFor: Selection | null = null
+    let edges: [number, number, number, number][] = []
+    let grip: Grip = { kind: 'move' }
     let pattern: CanvasPattern | null = null
     let patternCell = 0
 
@@ -86,8 +107,9 @@ export function Canvas() {
       const e = editor
       const s = e.sprite
       if (!width) return
-      if (fittedFor !== s) {
-        fittedFor = s
+      // Each sprite is fitted to the view once; switching back to a tab keeps its zoom.
+      if (!fitted.has(s)) {
+        fitted.add(s)
         e.view = fitView(width, height)
       }
 
@@ -182,24 +204,101 @@ export function Canvas() {
         ctx.lineWidth = 1
         ctx.stroke()
       }
+      if (e.tileGrid && zoom >= 2) {
+        const { w: tw, h: th } = s.tile
+        ctx.beginPath()
+        for (let gx = tw; gx < s.width; gx += tw) {
+          ctx.moveTo(Math.round(x + gx * zoom) + 0.5, y)
+          ctx.lineTo(Math.round(x + gx * zoom) + 0.5, y + h)
+        }
+        for (let gy = th; gy < s.height; gy += th) {
+          ctx.moveTo(x, Math.round(y + gy * zoom) + 0.5)
+          ctx.lineTo(x + w, Math.round(y + gy * zoom) + 0.5)
+        }
+        ctx.strokeStyle = 'rgba(76, 201, 240, 0.4)'
+        ctx.lineWidth = 1
+        ctx.stroke()
+      }
       ctx.restore()
+
+      // Guides and centre lines run across the whole view.
+      const line = (axis: 'x' | 'y', at: number) => {
+        ctx.beginPath()
+        if (axis === 'x') {
+          const gx = Math.round(x + at * zoom) + 0.5
+          ctx.moveTo(gx, 0)
+          ctx.lineTo(gx, height)
+        } else {
+          const gy = Math.round(y + at * zoom) + 0.5
+          ctx.moveTo(0, gy)
+          ctx.lineTo(width, gy)
+        }
+        ctx.stroke()
+      }
+      if (e.rulers) {
+        ctx.lineWidth = 1
+        ctx.strokeStyle = 'rgba(255, 79, 216, 0.85)'
+        for (const g of s.guides) if (g.id !== guide?.id) line(g.axis, g.at)
+        if (guide) line(guide.axis, guide.at)
+      }
+      if (e.centre) {
+        ctx.setLineDash([6, 4])
+        ctx.strokeStyle = 'rgba(76, 201, 240, 0.8)'
+        line('x', s.width / 2)
+        line('y', s.height / 2)
+        ctx.setLineDash([])
+      }
 
       ctx.strokeStyle = '#2f3440'
       ctx.strokeRect(Math.round(x) - 0.5, Math.round(y) - 0.5, w + 1, h + 1)
 
+      const px = (v: number) => Math.round(x + v * zoom) + 0.5
+      const py = (v: number) => Math.round(y + v * zoom) + 0.5
       const sel = e.selection
-      if (sel) {
-        const rx = Math.round(x + sel.x * zoom) + 0.5
-        const ry = Math.round(y + sel.y * zoom) + 0.5
+      if (sel && !e.transform) {
+        if (sel !== antsFor) {
+          antsFor = sel
+          edges = outline(sel)
+        }
+        ctx.beginPath()
+        for (const [x0, y0, x1, y1] of edges) {
+          ctx.moveTo(px(x0), py(y0))
+          ctx.lineTo(px(x1), py(y1))
+        }
         ctx.lineWidth = 1
         ctx.setLineDash([4, 4])
         ctx.strokeStyle = '#0a0b0e'
         ctx.lineDashOffset = -ants
-        ctx.strokeRect(rx, ry, sel.w * zoom - 1, sel.h * zoom - 1)
+        ctx.stroke()
         ctx.strokeStyle = '#ffffff'
         ctx.lineDashOffset = 4 - ants
-        ctx.strokeRect(rx, ry, sel.w * zoom - 1, sel.h * zoom - 1)
+        ctx.stroke()
         ctx.setLineDash([])
+      }
+
+      if (e.tool === 'move' && !e.playing) {
+        const handles = e.handles()
+        if (handles.length) {
+          ctx.beginPath()
+          handles.slice(0, 4).forEach(([hx, hy], i) => {
+            const sx = x + hx * zoom
+            const sy = y + hy * zoom
+            if (i) ctx.lineTo(sx, sy)
+            else ctx.moveTo(sx, sy)
+          })
+          ctx.closePath()
+          ctx.lineWidth = 1
+          ctx.strokeStyle = '#4cc9f0'
+          ctx.stroke()
+          for (const [hx, hy] of handles) {
+            const sx = Math.round(x + hx * zoom) - 4.5
+            const sy = Math.round(y + hy * zoom) - 4.5
+            ctx.fillStyle = '#ffffff'
+            ctx.fillRect(sx, sy, 9, 9)
+            ctx.strokeStyle = '#0a0b0e'
+            ctx.strokeRect(sx, sy, 9, 9)
+          }
+        }
       }
 
       const hover = e.hover
@@ -218,13 +317,64 @@ export function Canvas() {
         ctx.stroke()
       }
 
+      if (e.rulers) {
+        ctx.fillStyle = '#14161b'
+        ctx.fillRect(0, 0, width, RULER)
+        ctx.fillRect(0, 0, RULER, height)
+        ctx.font = '9px ui-sans-serif, system-ui, sans-serif'
+        ctx.fillStyle = '#6b7280'
+        ctx.strokeStyle = '#464c59'
+        ctx.lineWidth = 1
+        const steps = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000]
+        const minor = steps.find((step) => step * zoom >= 6) ?? 1000
+        const major = steps.find((step) => step * zoom >= 48 && step % minor === 0) ?? 1000
+        ctx.beginPath()
+        for (let i = Math.floor(-x / zoom / minor) * minor; x + i * zoom < width; i += minor) {
+          const tx = Math.round(x + i * zoom) + 0.5
+          if (tx < RULER) continue
+          const big = i % major === 0
+          ctx.moveTo(tx, RULER)
+          ctx.lineTo(tx, RULER - (big ? 9 : 4))
+          if (big) ctx.fillText(String(i), tx + 2, 9)
+        }
+        for (let i = Math.floor(-y / zoom / minor) * minor; y + i * zoom < height; i += minor) {
+          const ty = Math.round(y + i * zoom) + 0.5
+          if (ty < RULER) continue
+          const big = i % major === 0
+          ctx.moveTo(RULER, ty)
+          ctx.lineTo(RULER - (big ? 9 : 4), ty)
+          if (big) ctx.fillText(String(i), 2, ty - 2)
+        }
+        ctx.stroke()
+        ctx.fillStyle = '#ff4fd8'
+        const dragged = guide
+        const marks = dragged ? [...s.guides.filter((g) => g.id !== dragged.id), dragged] : s.guides
+        for (const g of marks) {
+          ctx.beginPath()
+          if (g.axis === 'x') {
+            const gx = Math.round(x + g.at * zoom)
+            ctx.moveTo(gx - 4, 0)
+            ctx.lineTo(gx + 4, 0)
+            ctx.lineTo(gx, 7)
+          } else {
+            const gy = Math.round(y + g.at * zoom)
+            ctx.moveTo(0, gy - 4)
+            ctx.lineTo(0, gy + 4)
+            ctx.lineTo(7, gy)
+          }
+          ctx.fill()
+        }
+        ctx.fillStyle = '#14161b'
+        ctx.fillRect(0, 0, RULER, RULER)
+      }
+
       canvas.style.cursor =
         pan || space || e.tool === 'pan'
           ? pan
             ? 'grabbing'
             : 'grab'
           : e.tool === 'move'
-            ? 'move'
+            ? cursorFor(grip, e.box()?.angle ?? 0)
             : 'crosshair'
     }
 
@@ -245,7 +395,7 @@ export function Canvas() {
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
-      if (first) fittedFor = null
+      if (first) fitted.delete(editor.sprite)
       schedule()
     })
     resize.observe(wrap)
@@ -293,6 +443,15 @@ export function Canvas() {
       } catch {
         // Not a pointer the browser is tracking.
       }
+      if (editor.rulers && ev.button === 0) {
+        const [mx, my] = local(ev)
+        const marker = markerAt(mx, my)
+        if (marker !== undefined) {
+          guide = marker ? { ...marker } : { axis: my < RULER ? 'y' : 'x', at: 0 }
+          placeGuide(mx, my)
+          return
+        }
+      }
       if (ev.pointerType === 'pen') pen = true
       if (ev.pointerType === 'touch') {
         fingers.set(ev.pointerId, [ev.clientX, ev.clientY])
@@ -310,6 +469,7 @@ export function Canvas() {
         }
       }
       if (ev.button === 1 || space || editor.tool === 'pan') {
+        ev.preventDefault()
         pan = { x: ev.clientX, y: ev.clientY, vx: editor.view.x, vy: editor.view.y }
         schedule()
         return
@@ -318,6 +478,10 @@ export function Canvas() {
       editor.pointerDown(spriteAt(ev))
     }
     const move = (ev: PointerEvent) => {
+      if (guide) {
+        placeGuide(...local(ev))
+        return
+      }
       if (ev.pointerType === 'touch' && fingers.has(ev.pointerId)) {
         fingers.set(ev.pointerId, [ev.clientX, ev.clientY])
         if (pinch && fingers.size >= 2) {
@@ -335,9 +499,33 @@ export function Canvas() {
         return
       }
       const p = spriteAt(ev)
+      if (editor.tool === 'move' && ev.buttons === 0) {
+        const next = editor.grip(p.x, p.y)
+        if (
+          next.kind !== grip.kind ||
+          (next.kind === 'scale' && grip.kind === 'scale' && (next.ix !== grip.ix || next.iy !== grip.iy))
+        ) {
+          grip = next
+          schedule()
+        }
+      }
       editor.pointerMove({ ...p, secondary: (ev.buttons & 2) !== 0 })
     }
     const up = (ev: PointerEvent) => {
+      if (guide) {
+        const [mx, my] = local(ev)
+        const dragged = guide
+        guide = null
+        const off = mx < 0 || my < 0 || mx > width || my > height
+        if (dragged.id) {
+          if (off) editor.removeGuide(dragged.id)
+          else if (editor.sprite.guides.find((g) => g.id === dragged.id)?.at !== dragged.at) {
+            editor.moveGuide(dragged.id, dragged.at)
+          }
+        } else if (!off && mx >= RULER && my >= RULER) editor.addGuide(dragged.axis, dragged.at)
+        schedule()
+        return
+      }
       if (ev.pointerType === 'touch') {
         fingers.delete(ev.pointerId)
         if (pinch) {
@@ -352,6 +540,38 @@ export function Canvas() {
       }
       editor.pointerUp()
     }
+    /**
+     * What's under a point on a ruler: the guide whose marker is there, null for
+     * an empty stretch to pull a new guide from, or undefined off the rulers.
+     */
+    const markerAt = (mx: number, my: number) => {
+      const onTop = my < RULER && mx >= RULER
+      const onLeft = mx < RULER && my >= RULER
+      if (!onTop && !onLeft) return undefined
+      const { zoom, x, y } = editor.view
+      const near = editor.sprite.guides.find((g) =>
+        onTop
+          ? g.axis === 'x' && Math.abs(x + g.at * zoom - mx) <= 5
+          : g.axis === 'y' && Math.abs(y + g.at * zoom - my) <= 5,
+      )
+      return near ?? null
+    }
+    const placeGuide = (mx: number, my: number) => {
+      if (!guide) return
+      const { zoom, x, y } = editor.view
+      const { width: w, height: h } = editor.sprite
+      guide.at =
+        guide.axis === 'x'
+          ? Math.min(w, Math.max(0, Math.round((mx - x) / zoom)))
+          : Math.min(h, Math.max(0, Math.round((my - y) / zoom)))
+      schedule()
+    }
+    const unmark = (ev: MouseEvent) => {
+      const rect = canvas.getBoundingClientRect()
+      const marker = editor.rulers ? markerAt(ev.clientX - rect.left, ev.clientY - rect.top) : undefined
+      if (marker) editor.removeGuide(marker.id)
+    }
+
     const leave = () => {
       if (editor.hover && !pan) {
         editor.hover = null
@@ -377,6 +597,8 @@ export function Canvas() {
       schedule()
     }
     const noMenu = (ev: Event) => ev.preventDefault()
+    // The middle button pans, so the browser mustn't autoscroll or paste with it.
+    const noMiddle = (ev: MouseEvent) => ev.button === 1 && ev.preventDefault()
 
     canvas.addEventListener('pointerdown', down)
     canvas.addEventListener('pointermove', move)
@@ -385,6 +607,9 @@ export function Canvas() {
     canvas.addEventListener('pointerleave', leave)
     canvas.addEventListener('wheel', onWheel, { passive: false })
     canvas.addEventListener('contextmenu', noMenu)
+    canvas.addEventListener('mousedown', noMiddle)
+    canvas.addEventListener('auxclick', noMiddle)
+    canvas.addEventListener('dblclick', unmark)
     window.addEventListener('keydown', key)
     window.addEventListener('keyup', key)
 
@@ -400,6 +625,9 @@ export function Canvas() {
       canvas.removeEventListener('pointerleave', leave)
       canvas.removeEventListener('wheel', onWheel)
       canvas.removeEventListener('contextmenu', noMenu)
+      canvas.removeEventListener('mousedown', noMiddle)
+      canvas.removeEventListener('auxclick', noMiddle)
+      canvas.removeEventListener('dblclick', unmark)
       window.removeEventListener('keydown', key)
       window.removeEventListener('keyup', key)
     }

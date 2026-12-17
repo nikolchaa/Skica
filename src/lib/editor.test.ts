@@ -83,11 +83,33 @@ describe('editor', () => {
       [6, 4],
     ])
     expect(pixel(e, 1, 1)).toBe(0)
+    expect(pixel(e, 6, 4)).toBe(0)
+    expect(e.floating?.raster.get(1, 1)).toBe(rgba(255, 0, 0))
+    e.apply()
     expect(pixel(e, 6, 4)).toBe(rgba(255, 0, 0))
-    expect(e.selection).toEqual({ x: 5, y: 3, w: 3, h: 3 })
+    expect(e.selection).toMatchObject({ x: 5, y: 3, w: 3, h: 3 })
     e.undo()
     expect(pixel(e, 1, 1)).toBe(rgba(255, 0, 0))
     expect(pixel(e, 6, 4)).toBe(0)
+  })
+
+  it('floats what it moves, so moving again keeps what was under it', () => {
+    press(e, [[1, 1]])
+    e.primary = rgba(0, 0, 255)
+    press(e, [[6, 1]])
+    e.selection = { x: 1, y: 1, w: 1, h: 1 }
+    e.tool = 'move'
+    press(e, [
+      [1, 1],
+      [6, 1],
+    ])
+    press(e, [
+      [6, 1],
+      [6, 5],
+    ])
+    e.apply()
+    expect(pixel(e, 6, 1)).toBe(rgba(0, 0, 255))
+    expect(pixel(e, 6, 5)).toBe(rgba(255, 0, 0))
   })
 
   it('refuses to paint on hidden or locked layers', () => {
@@ -173,6 +195,8 @@ describe('editor', () => {
     e.copy()
     e.selection = { x: 8, y: 8, w: 2, h: 2 }
     e.paste()
+    expect(pixel(e, 9, 9)).toBe(0)
+    e.apply()
     expect(pixel(e, 9, 9)).toBe(rgba(255, 0, 0))
   })
 })
@@ -262,5 +286,87 @@ describe('cancel', () => {
     e.pointerUp()
     expect(e.sprite.cel(e.layer, e.frame)!.isEmpty()).toBe(true)
     expect(e.history.canUndo).toBe(false)
+  })
+})
+
+describe('free transform', () => {
+  const red = rgba(255, 0, 0)
+  const at = (x: number, y: number, extra: Partial<{ shift: boolean; alt: boolean }> = {}) => ({
+    x,
+    y,
+    secondary: false,
+    shift: false,
+    alt: false,
+    ...extra,
+  })
+  const setup = () => {
+    const e = new Editor()
+    e.load(new Sprite(16, 16), 'transform')
+    const cel = e.sprite.ensureCel(e.layer, e.frame)
+    for (const [x, y] of [
+      [4, 4],
+      [5, 4],
+      [4, 5],
+      [5, 5],
+    ])
+      cel.set(x, y, red)
+    e.selection = { x: 4, y: 4, w: 2, h: 2 }
+    e.tool = 'move'
+    e.view = { zoom: 40, x: 0, y: 0 }
+    return { e, cel }
+  }
+
+  it('scales from a corner, the opposite one staying put', () => {
+    const { e, cel } = setup()
+    e.pointerDown(at(6, 6))
+    e.pointerMove(at(8, 8))
+    e.pointerUp()
+    e.apply()
+    for (let y = 4; y < 8; y++) for (let x = 4; x < 8; x++) expect(cel.get(x, y)).toBe(red)
+    expect(cel.get(8, 8)).toBe(0)
+  })
+
+  it('turns floating pixels, and Esc puts them back', () => {
+    const { e, cel } = setup()
+    e.pointerDown(at(5, 5))
+    e.pointerUp()
+    e.turn('cw')
+    expect(e.transform?.angle).toBeCloseTo(Math.PI / 2)
+    e.cancelTransform()
+    expect(cel.get(4, 4)).toBe(red)
+    expect(e.selection).toMatchObject({ x: 4, y: 4, w: 2, h: 2 })
+    expect(e.history.canUndo).toBe(false)
+  })
+
+  it('takes pixels away from the selection with the wand and Alt', () => {
+    const { e } = setup()
+    e.tool = 'wand'
+    e.selection = { x: 0, y: 0, w: 16, h: 16 }
+    e.pointerDown(at(4.5, 4.5, { alt: true }))
+    e.pointerUp()
+    expect(e.selection?.mask?.[4 * 16 + 4]).toBe(0)
+    expect(e.selection?.mask?.[0]).toBe(1)
+  })
+})
+
+describe('tabs', () => {
+  it('keep each document to itself, and close to their neighbour', () => {
+    const e = new Editor()
+    e.pointerDown({ x: 1.5, y: 1.5, secondary: false, shift: false, alt: false })
+    e.pointerUp()
+    const first = e.sprite
+    e.open(new Sprite(8, 8), e.untitled())
+    expect(e.name).toBe('Untitled 2')
+    expect(e.docs.length).toBe(2)
+    expect(e.history.canUndo).toBe(false)
+    e.switchTo(0)
+    expect(e.sprite).toBe(first)
+    expect(e.history.canUndo).toBe(true)
+    e.close(0)
+    expect(e.docs.length).toBe(1)
+    expect(e.name).toBe('Untitled 2')
+    e.close(0)
+    expect(e.docs.length).toBe(1)
+    expect(e.name).toBe('Untitled 1')
   })
 })

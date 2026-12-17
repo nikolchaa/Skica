@@ -3,10 +3,58 @@ import { brush, constrain, ellipse, floodFill, line, rectangle } from './draw'
 import { type Change, History, patch } from './history'
 import { between, clip, Raster, type Rect, union } from './raster'
 import { composite } from './render'
+import { combine, fromAlpha, type Mode, selected, type Selection, wand } from './selection'
 import { type Frame, type Layer, newFrame, newLayer, Sprite, type Tag, uid } from './sprite'
 
 export type ToolId =
-  'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'picker' | 'select' | 'move' | 'pan'
+  'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'picker' | 'select' | 'wand' | 'move' | 'pan'
+
+/** Where lifted pixels sit: their middle, their scale (negative flips) and their turn in radians. */
+export interface Placement {
+  cx: number
+  cy: number
+  sx: number
+  sy: number
+  angle: number
+}
+
+/** One open document: everything that belongs to it rather than to the editor. */
+export interface Doc {
+  id: string
+  name: string
+  sprite: Sprite
+  history: History
+  saved: boolean
+  selection: Selection | null
+  layerIndex: number
+  frameIndex: number
+  view: View
+}
+
+export type Grip = { kind: 'move' } | { kind: 'rotate' } | { kind: 'scale'; ix: number; iy: number }
+
+/** Pixels lifted off a cel to be moved, scaled and turned before they're put down. */
+interface Transform extends Placement {
+  raster: Raster
+  before: Uint32Array<ArrayBuffer>
+  source: Raster
+  /** Which of `source`'s pixels were selected. */
+  mask: Uint8Array | null
+  from: Selection
+  label: string
+}
+
+/** The eight scale handles: corners, then the middles of the sides. */
+const HANDLES: [number, number][] = [
+  [-1, -1],
+  [1, -1],
+  [1, 1],
+  [-1, 1],
+  [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
+]
 
 /** Where the sprite sits on screen, in CSS pixels. */
 export type Turn = 'cw' | 'ccw' | 'half' | 'flipH' | 'flipV'
@@ -42,16 +90,8 @@ interface Stroke {
 
 type Drag =
   | { kind: 'shape'; x0: number; y0: number; color: Color }
-  | { kind: 'select'; x0: number; y0: number; moved: boolean }
-  | {
-      kind: 'move'
-      x0: number
-      y0: number
-      from: Floating
-      before: Uint32Array<ArrayBuffer>
-      raster: Raster
-      source: Rect
-    }
+  | { kind: 'select'; x0: number; y0: number; moved: boolean; base: Selection | null; mode: Mode }
+  | { kind: 'transform'; grip: Grip; start: Placement; x0: number; y0: number }
 
 export const DEFAULT_PALETTE = [
   '#0f1115',
@@ -111,12 +151,28 @@ export class Editor {
   grid = true
   onion = false
   playing = false
-  selection: Rect | null = null
+  selection: Selection | null = null
+  /** The lifted pixels as they'll land, drawn over the canvas until they're put down. */
   floating: Floating | null = null
+  transform: Transform | null = null
+  selectMode: Mode = 'replace'
+  rulers = true
+  tileGrid = false
+  centre = false
+  tolerance = 0
+  contiguous = true
+  sampleAll = false
   overlay: Raster | null = null
   hover: [number, number] | null = null
-  name = 'untitled'
+  name = 'Untitled 1'
   saved = true
+  /** The open documents, as tabs; the one being edited lives in the fields above. */
+  docs: Doc[] = []
+  current = 0
+  /** Which document is being edited, kept across sessions for its backup. */
+  docId = uid()
+  /** Bumped when tabs open, close, switch or are renamed. */
+  tabs = 0
   clipboard: Raster | null = null
   /** A picture from outside, waiting for its size before it's pasted. */
   incoming: Raster | null = null
@@ -137,6 +193,147 @@ export class Editor {
 
   constructor() {
     this.sprite.palette = DEFAULT_PALETTE
+    this.docs = [this.capture()]
+  }
+
+  // Tabs
+
+  private capture(): Doc {
+    return {
+      id: this.docId,
+      name: this.name,
+      sprite: this.sprite,
+      history: this.history,
+      saved: this.saved,
+      selection: this.selection,
+      layerIndex: this.layerIndex,
+      frameIndex: this.frameIndex,
+      view: { ...this.view },
+    }
+  }
+
+  private show(doc: Doc) {
+    this.docId = doc.id
+    this.name = doc.name
+    this.sprite = doc.sprite
+    this.history = doc.history
+    this.saved = doc.saved
+    this.selection = doc.selection
+    this.layerIndex = doc.layerIndex
+    this.frameIndex = doc.frameIndex
+    this.view = doc.view
+    this.floating = null
+    this.overlay = null
+    this.playing = false
+    this.lastPoint = null
+    this.tabs++
+    this.emit('all')
+  }
+
+  /** The first "Untitled N" no open tab is using. */
+  untitled() {
+    const names = new Set(this.docs.map((d, i) => (i === this.current ? this.name : d.name)))
+    let n = 1
+    while (names.has(`Untitled ${n}`)) n++
+    return `Untitled ${n}`
+  }
+
+  /** Whether the tab being edited is still a blank, untouched new one. */
+  pristine() {
+    return (
+      this.saved &&
+      !this.history.canUndo &&
+      this.sprite.frames.every((f) =>
+        this.sprite.layers.every((l) => this.sprite.cel(l, f)?.isEmpty() ?? true),
+      )
+    )
+  }
+
+  /** Opens `sprite` in a tab of its own. */
+  open(sprite: Sprite, name: string, id = uid(), saved = true) {
+    this.drop()
+    this.docs[this.current] = this.capture()
+    if (!sprite.palette.length) sprite.palette = DEFAULT_PALETTE
+    const doc: Doc = {
+      id,
+      name,
+      sprite,
+      history: new History(),
+      saved,
+      selection: null,
+      layerIndex: sprite.layers.length - 1,
+      frameIndex: 0,
+      view: { zoom: 12, x: 0, y: 0 },
+    }
+    this.docs = [...this.docs, doc]
+    this.current = this.docs.length - 1
+    this.show(doc)
+  }
+
+  switchTo(index: number) {
+    if (index === this.current || !this.docs[index]) return
+    this.drop()
+    this.docs[this.current] = this.capture()
+    this.current = index
+    this.show(this.docs[index])
+  }
+
+  /** Closes a tab; its backup stays in the browser. The last tab gives way to a blank one. */
+  close(index: number) {
+    if (!this.docs[index]) return
+    const closing = index === this.current
+    if (closing) this.drop()
+    this.docs[this.current] = this.capture()
+    this.docs = this.docs.filter((_, i) => i !== index)
+    if (!this.docs.length) {
+      const sprite = new Sprite(32, 32)
+      sprite.palette = this.sprite.palette
+      this.docs = [
+        {
+          id: uid(),
+          name: 'Untitled 1',
+          sprite,
+          history: new History(),
+          saved: true,
+          selection: null,
+          layerIndex: 0,
+          frameIndex: 0,
+          view: { zoom: 12, x: 0, y: 0 },
+        },
+      ]
+    }
+    if (closing) {
+      this.current = Math.min(index, this.docs.length - 1)
+      this.show(this.docs[this.current])
+      return
+    }
+    if (index < this.current) this.current--
+    this.tabs++
+    this.emit()
+  }
+
+  rename(name: string) {
+    const trimmed = name.trim()
+    if (!trimmed || trimmed === this.name) return
+    this.name = trimmed
+    this.docs[this.current] = this.capture()
+    this.tabs++
+    this.emit()
+  }
+
+  /** Puts back the tabs of an earlier visit. */
+  restoreTabs(docs: { id: string; name: string; sprite: Sprite; saved: boolean }[], active: number) {
+    if (!docs.length) return
+    this.docs = docs.map((d) => ({
+      ...d,
+      history: new History(),
+      selection: null,
+      layerIndex: d.sprite.layers.length - 1,
+      frameIndex: 0,
+      view: { zoom: 12, x: 0, y: 0 },
+    }))
+    this.current = Math.min(Math.max(0, active), docs.length - 1)
+    this.show(this.docs[this.current])
   }
 
   subscribe = (listener: () => void) => {
@@ -168,7 +365,7 @@ export class Editor {
 
   set<K extends keyof this>(key: K, value: this[K]) {
     if (this[key] === value) return
-    if (key === 'tool') this.drop()
+    if (key === 'tool' || key === 'frameIndex' || key === 'layerIndex') this.drop()
     this[key] = value
     this.emit(key === 'frameIndex' || key === 'layerIndex' || key === 'onion' ? 'all' : undefined)
   }
@@ -475,8 +672,17 @@ export class Editor {
    * lands like a paste, and whatever leaves the canvas is lost.
    */
   turn(kind: Turn) {
+    const t = this.transform
+    if (t) {
+      if (kind === 'cw') t.angle += Math.PI / 2
+      if (kind === 'ccw') t.angle -= Math.PI / 2
+      if (kind === 'half') t.angle += Math.PI
+      if (kind === 'flipH') t.sx = -t.sx
+      if (kind === 'flipV') t.sy = -t.sy
+      this.render()
+      return
+    }
     if (!this.canPaint()) return
-    this.drop()
     const { width, height } = this.sprite
     const cel = this.sprite.ensureCel(this.layer, this.frame)
     const area = this.selection ?? { x: 0, y: 0, w: width, h: height }
@@ -554,6 +760,39 @@ export class Editor {
     this.selection = null
   }
 
+  // Guides
+
+  addGuide(axis: 'x' | 'y', at: number) {
+    this.structural('New guide', () => {
+      this.sprite.guides = [...this.sprite.guides, { id: uid(), axis, at }]
+    })
+  }
+
+  moveGuide(id: string, at: number) {
+    this.structural('Move guide', () => {
+      this.sprite.guides = this.sprite.guides.map((g) => (g.id === id ? { ...g, at } : g))
+    })
+  }
+
+  removeGuide(id: string) {
+    this.structural('Delete guide', () => {
+      this.sprite.guides = this.sprite.guides.filter((g) => g.id !== id)
+    })
+  }
+
+  clearGuides() {
+    if (!this.sprite.guides.length) return
+    this.structural('Clear guides', () => {
+      this.sprite.guides = []
+    })
+  }
+
+  setTile(w: number, h: number) {
+    this.structural('Tile size', () => {
+      this.sprite.tile = { w, h }
+    })
+  }
+
   // Selection and clipboard
 
   selectAll() {
@@ -569,13 +808,21 @@ export class Editor {
   }
 
   private region(): Rect {
-    return this.selection ?? { x: 0, y: 0, w: this.sprite.width, h: this.sprite.height }
+    const { width, height } = this.sprite
+    return (
+      clip(this.selection ?? { x: 0, y: 0, w: width, h: height }, width, height) ?? { x: 0, y: 0, w: 0, h: 0 }
+    )
   }
 
   copy() {
+    this.drop()
     const cel = this.sprite.cel(this.layer, this.frame)
     const r = this.region()
-    this.clipboard = new Raster(r.w, r.h, cel ? cel.read(r) : undefined)
+    const out = new Raster(r.w, r.h, cel ? cel.read(r) : undefined)
+    for (let y = 0; y < r.h; y++) {
+      for (let x = 0; x < r.w; x++) if (!this.allowed(r.x + x, r.y + y)) out.data[y * r.w + x] = 0
+    }
+    this.clipboard = out
     this.say('Copied')
   }
 
@@ -586,35 +833,42 @@ export class Editor {
 
   clearSelection(label = 'Clear') {
     if (!this.canPaint()) return
+    this.drop()
     const cel = this.sprite.cel(this.layer, this.frame)
     if (!cel) return
     const r = this.region()
     const before = cel.read(r)
-    cel.write(r, new Uint32Array(r.w * r.h))
+    for (let y = r.y; y < r.y + r.h; y++) {
+      for (let x = r.x; x < r.x + r.w; x++) if (this.allowed(x, y)) cel.set(x, y, 0)
+    }
     this.record(patch(label, cel, r, before, cel.read(r)))
     this.saved = false
     this.emit(r)
   }
 
+  /** Pastes as floating pixels, to move, scale or turn before they're put down. */
   paste() {
     const clip = this.clipboard
     if (!clip || !this.canPaint()) return
+    this.drop()
     const at = this.selection ?? { x: 0, y: 0 }
-    const target = placed(at.x, at.y, clip, this.sprite)
-    if (!target) return
-    const cel = this.sprite.ensureCel(this.layer, this.frame)
-    const before = cel.read(target)
-    for (let y = 0; y < target.h; y++) {
-      for (let x = 0; x < target.w; x++) {
-        const c = clip.get(target.x - at.x + x, target.y - at.y + y)
-        if (alpha(c)) cel.set(target.x + x, target.y + y, c)
-      }
+    const raster = this.sprite.ensureCel(this.layer, this.frame)
+    const from = fromAlpha(clip, at.x, at.y)
+    this.transform = {
+      raster,
+      before: raster.data.slice(),
+      source: clip.clone(),
+      mask: from.mask ?? null,
+      from,
+      label: 'Paste',
+      cx: at.x + clip.width / 2,
+      cy: at.y + clip.height / 2,
+      sx: 1,
+      sy: 1,
+      angle: 0,
     }
-    this.record(patch('Paste', cel, target, before, cel.read(target)))
-    this.selection = { x: at.x, y: at.y, w: clip.width, h: clip.height }
     this.tool = 'move'
-    this.saved = false
-    this.emit(target)
+    this.render()
   }
 
   /** Pastes `raster` with its top left at `x, y`, selected and ready to move. */
@@ -684,7 +938,233 @@ export class Editor {
 
   private allowed(x: number, y: number) {
     const s = this.selection
-    return !s || (x >= s.x && y >= s.y && x < s.x + s.w && y < s.y + s.h)
+    return !s || selected(s, x, y)
+  }
+
+  /** Shift adds to the selection, Alt takes away, both keep the overlap. */
+  private modeFor(p: Pointer): Mode {
+    if (p.shift && p.alt) return 'intersect'
+    if (p.shift) return 'add'
+    if (p.alt) return 'subtract'
+    return this.selectMode
+  }
+
+  // Transforming
+
+  /** Lifts the selection, or everything on the cel, off it as floating pixels. */
+  private lift(): boolean {
+    const raster = this.sprite.ensureCel(this.layer, this.frame)
+    const from = this.selection ?? raster.bounds()
+    if (!from || !clip(from, raster.width, raster.height)) return false
+    const before = raster.data.slice()
+    const source = new Raster(from.w, from.h)
+    const mask = new Uint8Array(from.w * from.h)
+    for (let y = 0; y < from.h; y++) {
+      for (let x = 0; x < from.w; x++) {
+        const [cx, cy] = [from.x + x, from.y + y]
+        if (!selected(from, cx, cy)) continue
+        mask[y * from.w + x] = 1
+        if (!raster.inside(cx, cy)) continue
+        source.data[y * from.w + x] = raster.get(cx, cy)
+        raster.set(cx, cy, 0)
+      }
+    }
+    this.transform = {
+      raster,
+      before,
+      source,
+      mask,
+      from: { ...from },
+      label: 'Transform',
+      cx: from.x + from.w / 2,
+      cy: from.y + from.h / 2,
+      sx: 1,
+      sy: 1,
+      angle: 0,
+    }
+    this.render()
+    this.emit('all')
+    return true
+  }
+
+  /** Corners of the transformed box, in canvas pixels: top left, top right, bottom right, bottom left. */
+  private corners(t: Placement, w: number, h: number): [number, number][] {
+    const cos = Math.cos(t.angle)
+    const sin = Math.sin(t.angle)
+    return HANDLES.slice(0, 4).map(([ix, iy]) => {
+      const lx = (ix * w * t.sx) / 2
+      const ly = (iy * h * t.sy) / 2
+      return [t.cx + lx * cos - ly * sin, t.cy + lx * sin + ly * cos]
+    })
+  }
+
+  /** Works out where every pixel lands, nearest pixel first, so pixel art stays crisp. */
+  private render() {
+    const t = this.transform
+    if (!t) return
+    const { width: w, height: h } = t.source
+    const corners = this.corners(t, w, h)
+    const xs = corners.map((c) => c[0])
+    const ys = corners.map((c) => c[1])
+    const x0 = Math.floor(Math.min(...xs) + 1e-6)
+    const y0 = Math.floor(Math.min(...ys) + 1e-6)
+    const out = new Raster(
+      Math.max(1, Math.ceil(Math.max(...xs) - 1e-6) - x0),
+      Math.max(1, Math.ceil(Math.max(...ys) - 1e-6) - y0),
+    )
+    const mask = new Uint8Array(out.width * out.height)
+    const cos = Math.cos(t.angle)
+    const sin = Math.sin(t.angle)
+    for (let y = 0; y < out.height; y++) {
+      for (let x = 0; x < out.width; x++) {
+        const dx = x0 + x + 0.5 - t.cx
+        const dy = y0 + y + 0.5 - t.cy
+        const u = Math.floor((dx * cos + dy * sin) / t.sx + w / 2)
+        const v = Math.floor((-dx * sin + dy * cos) / t.sy + h / 2)
+        if (u < 0 || v < 0 || u >= w || v >= h) continue
+        const i = v * w + u
+        if (t.mask && !t.mask[i]) continue
+        out.data[y * out.width + x] = t.source.data[i]
+        mask[y * out.width + x] = 1
+      }
+    }
+    this.floating = { raster: out, x: x0, y: y0 }
+    const full = mask.every((v) => v === 1)
+    this.selection = { x: x0, y: y0, w: out.width, h: out.height, mask: full ? null : mask }
+    this.emit()
+  }
+
+  /** The box the move tool works with: the transform's, or the selection's or cel's as they are. */
+  box(): (Placement & { w: number; h: number }) | null {
+    const t = this.transform
+    if (t)
+      return { cx: t.cx, cy: t.cy, sx: t.sx, sy: t.sy, angle: t.angle, w: t.source.width, h: t.source.height }
+    const r = this.selection ?? this.sprite.cel(this.layer, this.frame)?.bounds()
+    if (!r) return null
+    return { cx: r.x + r.w / 2, cy: r.y + r.h / 2, sx: 1, sy: 1, angle: 0, w: r.w, h: r.h }
+  }
+
+  /** Handles of the box, in canvas pixels, with which way each one pulls. */
+  handles(): [number, number, number, number][] {
+    const b = this.box()
+    if (!b) return []
+    const cos = Math.cos(b.angle)
+    const sin = Math.sin(b.angle)
+    return HANDLES.map(([ix, iy]) => {
+      const lx = (ix * b.w * b.sx) / 2
+      const ly = (iy * b.h * b.sy) / 2
+      return [b.cx + lx * cos - ly * sin, b.cy + lx * sin + ly * cos, ix, iy]
+    })
+  }
+
+  /** What dragging from `x, y` does: a handle scales, inside moves, outside turns. */
+  grip(x: number, y: number): Grip {
+    const b = this.box()
+    if (!b) return { kind: 'move' }
+    const reach = 7 / this.view.zoom
+    const dx = x - b.cx
+    const dy = y - b.cy
+    const lx = dx * Math.cos(b.angle) + dy * Math.sin(b.angle)
+    const ly = -dx * Math.sin(b.angle) + dy * Math.cos(b.angle)
+    const hw = Math.abs(b.w * b.sx) / 2
+    const hh = Math.abs(b.h * b.sy) / 2
+    // On a box too small for its handles, the inside moves it.
+    if (Math.abs(lx) <= hw && Math.abs(ly) <= hh && Math.min(hw, hh) < 2 * reach) return { kind: 'move' }
+    for (const [hx, hy, ix, iy] of this.handles()) {
+      if (Math.hypot(x - hx, y - hy) <= reach) return { kind: 'scale', ix, iy }
+    }
+    const inside = Math.abs(lx) <= hw + reach && Math.abs(ly) <= hh + reach
+    return inside ? { kind: 'move' } : { kind: 'rotate' }
+  }
+
+  /** Puts the floating pixels down where they are, as one step to undo. */
+  apply() {
+    const t = this.transform
+    if (!t) return
+    if (this.drag?.kind === 'transform') this.drag = null
+    this.transform = null
+    const floating = this.floating
+    this.floating = null
+    const { raster, before } = t
+    if (floating) {
+      const f = floating.raster
+      for (let y = 0; y < f.height; y++) {
+        for (let x = 0; x < f.width; x++) {
+          const c = f.data[y * f.width + x]
+          if (alpha(c)) raster.set(floating.x + x, floating.y + y, c)
+        }
+      }
+    }
+    const landed = floating
+      ? { x: floating.x, y: floating.y, w: floating.raster.width, h: floating.raster.height }
+      : t.from
+    const r = clip(union(clip(t.from, raster.width, raster.height), landed), raster.width, raster.height)
+    if (r) {
+      const old = readFrom(before, raster.width, r)
+      const now = raster.read(r)
+      if (old.some((c, i) => c !== now[i])) {
+        this.record(patch(t.label, raster, r, old, now))
+        this.saved = false
+      }
+    }
+    this.emit('all')
+  }
+
+  /** Puts the lifted pixels back where they came from. */
+  cancelTransform() {
+    const t = this.transform
+    if (!t) return
+    if (this.drag?.kind === 'transform') this.drag = null
+    this.transform = null
+    this.floating = null
+    t.raster.data.set(t.before)
+    this.selection = t.label === 'Paste' ? null : t.from
+    this.emit('all')
+  }
+
+  private dragTransform(drag: Extract<Drag, { kind: 'transform' }>, p: Pointer) {
+    const t = this.transform
+    if (!t) return
+    const s = drag.start
+    const grip = drag.grip
+    if (grip.kind === 'move') {
+      t.cx = s.cx + Math.round(p.x - drag.x0)
+      t.cy = s.cy + Math.round(p.y - drag.y0)
+    } else if (grip.kind === 'rotate') {
+      const turned = Math.atan2(p.y - s.cy, p.x - s.cx) - Math.atan2(drag.y0 - s.cy, drag.x0 - s.cx)
+      const step = Math.PI / 12
+      t.angle = p.shift ? Math.round((s.angle + turned) / step) * step : s.angle + turned
+    } else {
+      const { ix, iy } = grip
+      const cos = Math.cos(s.angle)
+      const sin = Math.sin(s.angle)
+      const dx = p.x - s.cx
+      const dy = p.y - s.cy
+      const lx = dx * cos + dy * sin
+      const ly = -dx * sin + dy * cos
+      const { width: w, height: h } = t.source
+      const hw = (w * s.sx) / 2
+      const hh = (h * s.sy) / 2
+      // New full sizes along the box's own axes, from the opposite side or, with Alt, the middle.
+      let W = ix ? (p.alt ? 2 * ix * lx : ix * lx + hw) : 2 * hw
+      let H = iy ? (p.alt ? 2 * iy * ly : iy * ly + hh) : 2 * hh
+      if (p.shift && ix && iy) {
+        const fx = W / (2 * hw)
+        const fy = H / (2 * hh)
+        const f = Math.abs(fx - 1) > Math.abs(fy - 1) ? fx : fy
+        W = 2 * hw * f
+        H = 2 * hh * f
+      }
+      W = Math.round(W) || Math.sign(hw)
+      H = Math.round(H) || Math.sign(hh)
+      const mx = ix && !p.alt ? ix * (W / 2 - hw) : 0
+      const my = iy && !p.alt ? iy * (H / 2 - hh) : 0
+      t.cx = s.cx + mx * cos - my * sin
+      t.cy = s.cy + mx * sin + my * cos
+      t.sx = W / w
+      t.sy = H / h
+    }
+    this.render()
   }
 
   private plot(stroke: Stroke, x: number, y: number, color: Color) {
@@ -781,24 +1261,34 @@ export class Editor {
         this.emit()
         return
       }
-      case 'select':
+      case 'select': {
         this.drop()
-        this.drag = { kind: 'select', x0: x, y0: y, moved: false }
-        this.selection = clip(between(x, y, x, y), this.sprite.width, this.sprite.height)
+        const { width, height } = this.sprite
+        const mode = this.modeFor(p)
+        const base = this.selection
+        this.drag = { kind: 'select', x0: x, y0: y, moved: false, base, mode }
+        this.selection = combine(base, clip(between(x, y, x, y), width, height), mode, width, height)
         this.emit()
         return
+      }
+      case 'wand': {
+        this.drop()
+        const { width, height } = this.sprite
+        const pixels = this.sampleAll
+          ? this.flatten()
+          : (this.sprite.cel(this.layer, this.frame)?.data ?? new Uint32Array(width * height))
+        const picked = wand(pixels, width, height, x, y, this.tolerance, this.contiguous)
+        this.selection = combine(this.selection, picked, this.modeFor(p), width, height)
+        this.emit()
+        return
+      }
       case 'move': {
         if (!this.canPaint()) return
-        const raster = this.sprite.ensureCel(this.layer, this.frame)
-        const source = this.selection ?? raster.bounds()
-        if (!source) return
-        const before = raster.data.slice()
-        const lifted = new Raster(source.w, source.h, raster.read(source))
-        raster.write(source, new Uint32Array(source.w * source.h))
-        const from = { raster: lifted, x: source.x, y: source.y }
-        this.floating = { ...from }
-        this.drag = { kind: 'move', x0: x, y0: y, from, before, raster, source }
-        this.emit(source)
+        const grip = this.grip(p.x, p.y)
+        if (!this.transform && !this.lift()) return
+        const t = this.transform!
+        const start = { cx: t.cx, cy: t.cy, sx: t.sx, sy: t.sy, angle: t.angle }
+        this.drag = { kind: 'transform', grip, start, x0: p.x, y0: p.y }
         return
       }
       case 'pan':
@@ -827,14 +1317,12 @@ export class Editor {
     if (!drag) return
     if (drag.kind === 'shape') this.shape(x, y, p.shift)
     else if (drag.kind === 'select') {
+      const { width, height } = this.sprite
       drag.moved = drag.moved || x !== drag.x0 || y !== drag.y0
-      this.selection = clip(between(drag.x0, drag.y0, x, y), this.sprite.width, this.sprite.height)
+      const box = clip(between(drag.x0, drag.y0, x, y), width, height)
+      this.selection = combine(drag.base, box, drag.mode, width, height)
       this.emit()
-    } else if (drag.kind === 'move') {
-      this.floating = { raster: drag.from.raster, x: drag.from.x + x - drag.x0, y: drag.from.y + y - drag.y0 }
-      if (this.selection) this.selection = { ...this.selection, x: this.floating.x, y: this.floating.y }
-      this.emit()
-    }
+    } else this.dragTransform(drag, p)
   }
 
   private segment(stroke: Stroke, x: number, y: number) {
@@ -861,11 +1349,10 @@ export class Editor {
     if (!drag) return
     this.drag = null
     if (drag.kind === 'shape') this.overlay = null
-    if (drag.kind === 'select') this.selection = null
-    if (drag.kind === 'move') {
-      drag.raster.data.set(drag.before)
-      this.floating = null
-      if (this.selection) this.selection = { ...drag.source }
+    if (drag.kind === 'select') this.selection = drag.base
+    if (drag.kind === 'transform' && this.transform) {
+      Object.assign(this.transform, drag.start)
+      this.render()
     }
     this.emit('all')
   }
@@ -905,41 +1392,14 @@ export class Editor {
       this.saved = false
       this.emit(drawn)
     } else if (drag.kind === 'select') {
-      if (!drag.moved) this.selection = null
+      if (!drag.moved) this.selection = drag.mode === 'replace' ? null : drag.base
       this.emit()
-    } else if (drag.kind === 'move') {
-      this.settle(drag)
-    }
+    } else this.emit()
   }
 
-  private settle(drag: Extract<Drag, { kind: 'move' }>) {
-    const floating = this.floating
-    this.floating = null
-    if (!floating) return
-    const { raster, source, before } = drag
-    const moved = floating.x !== source.x || floating.y !== source.y
-    for (let y = 0; y < floating.raster.height; y++) {
-      for (let x = 0; x < floating.raster.width; x++) {
-        const c = floating.raster.get(x, y)
-        if (alpha(c)) raster.set(floating.x + x, floating.y + y, c)
-      }
-    }
-    if (moved) {
-      const target = clip({ ...source, x: floating.x, y: floating.y }, raster.width, raster.height)
-      const r = target ? union(source, target) : source
-      this.record(patch('Move', raster, r, readFrom(before, raster.width, r), raster.read(r)))
-      this.saved = false
-    }
-    this.emit('all')
-  }
-
-  /** Puts down anything still being moved. */
+  /** Puts down anything still floating. */
   drop() {
-    if (this.drag?.kind === 'move') {
-      const drag = this.drag
-      this.drag = null
-      this.settle(drag)
-    }
+    this.apply()
   }
 
   private shape(x: number, y: number, constrained: boolean) {
