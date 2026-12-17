@@ -201,3 +201,53 @@ describe('shift-click', () => {
     expect(cel.get(1, 1)).toBe(e.primary)
   })
 })
+
+describe('turning', () => {
+  const setup = () => {
+    const e = new Editor()
+    e.load(new Sprite(4, 4), 'turn')
+    const cel = e.sprite.ensureCel(e.layer, e.frame)
+    cel.set(1, 1, rgba(255, 0, 0))
+    cel.set(2, 1, rgba(0, 0, 255))
+    e.selection = { x: 1, y: 1, w: 2, h: 1 }
+    return { e, cel }
+  }
+
+  it('turns a selection a quarter, left to top', () => {
+    const { e, cel } = setup()
+    e.turn('cw')
+    expect(cel.get(1, 1)).toBe(rgba(255, 0, 0))
+    expect(cel.get(1, 2)).toBe(rgba(0, 0, 255))
+    expect(cel.get(2, 1)).toBe(0)
+    expect(e.selection).toEqual({ x: 1, y: 1, w: 1, h: 2 })
+  })
+
+  it('comes back where it started, and undoes', () => {
+    const { e, cel } = setup()
+    const start = [...cel.data]
+    e.turn('cw')
+    e.turn('ccw')
+    expect([...cel.data]).toEqual(start)
+    expect(e.selection).toEqual({ x: 1, y: 1, w: 2, h: 1 })
+    for (let i = 0; i < 4; i++) e.turn('cw')
+    expect([...cel.data]).toEqual(start)
+    e.undo()
+    expect([...cel.data]).not.toEqual(start)
+  })
+
+  it('flips in place', () => {
+    const { e, cel } = setup()
+    e.turn('flipH')
+    expect(cel.get(1, 1)).toBe(rgba(0, 0, 255))
+    expect(cel.get(2, 1)).toBe(rgba(255, 0, 0))
+  })
+
+  it('turns the whole sprite, trading width for height', () => {
+    const e = new Editor()
+    e.load(new Sprite(3, 2), 'turn')
+    e.sprite.ensureCel(e.layer, e.frame).set(0, 0, rgba(255, 0, 0))
+    e.rotateSprite(true)
+    expect([e.sprite.width, e.sprite.height]).toEqual([2, 3])
+    expect(e.sprite.cel(e.layer, e.frame)!.get(1, 0)).toBe(rgba(255, 0, 0))
+  })
+})

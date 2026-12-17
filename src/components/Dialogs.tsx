@@ -512,6 +512,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
   ],
   ['File', ['new', 'open', 'save', 'saveAs', 'export', 'hwfetch']],
   ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteImage', 'clear', 'selectAll', 'deselect']],
+  ['Rotate and flip', ['turnCw', 'turnCcw', 'turnFlipH', 'turnFlipV']],
   [
     'Frames and layers',
     ['newFrame', 'duplicateFrame', 'previousFrame', 'nextFrame', 'play', 'onion', 'newLayer', 'mergeDown'],

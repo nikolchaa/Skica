@@ -9,6 +9,8 @@ export type ToolId =
   'pencil' | 'eraser' | 'fill' | 'line' | 'rect' | 'ellipse' | 'picker' | 'select' | 'move' | 'pan'
 
 /** Where the sprite sits on screen, in CSS pixels. */
+export type Turn = 'cw' | 'ccw' | 'half' | 'flipH' | 'flipV'
+
 export interface View {
   zoom: number
   x: number
@@ -452,6 +454,78 @@ export class Editor {
       },
       one,
     )
+  }
+
+  /** Turns the whole sprite a quarter, so its width and height trade places. */
+  rotateSprite(clockwise: boolean) {
+    const { width, height } = this.sprite
+    this.transformCels(clockwise ? 'Rotate clockwise' : 'Rotate anticlockwise', height, width, (src, dst) => {
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const [nx, ny] = clockwise ? [height - 1 - y, x] : [y, width - 1 - x]
+          dst.data[ny * height + nx] = src.data[y * width + x]
+        }
+      }
+    })
+  }
+
+  /**
+   * Turns or flips the selection, or the whole cel when nothing is selected,
+   * about its middle. A quarter turn can reach past the selection; there it
+   * lands like a paste, and whatever leaves the canvas is lost.
+   */
+  turn(kind: Turn) {
+    if (!this.canPaint()) return
+    this.drop()
+    const { width, height } = this.sprite
+    const cel = this.sprite.ensureCel(this.layer, this.frame)
+    const area = this.selection ?? { x: 0, y: 0, w: width, h: height }
+    const src = new Raster(area.w, area.h, cel.read(area))
+    const quarter = kind === 'cw' || kind === 'ccw'
+    const out = new Raster(quarter ? area.h : area.w, quarter ? area.w : area.h)
+    for (let y = 0; y < src.height; y++) {
+      for (let x = 0; x < src.width; x++) {
+        const [nx, ny] =
+          kind === 'cw'
+            ? [src.height - 1 - y, x]
+            : kind === 'ccw'
+              ? [y, src.width - 1 - x]
+              : kind === 'half'
+                ? [src.width - 1 - x, src.height - 1 - y]
+                : kind === 'flipH'
+                  ? [src.width - 1 - x, y]
+                  : [x, src.height - 1 - y]
+        out.data[ny * out.width + nx] = src.data[y * src.width + x]
+      }
+    }
+    // Truncating both ways makes a turn and its reverse land in the same place.
+    const target = {
+      x: area.x + Math.trunc((area.w - out.width) / 2),
+      y: area.y + Math.trunc((area.h - out.height) / 2),
+      w: out.width,
+      h: out.height,
+    }
+    const touched = clip(union(area, target), width, height)
+    if (!touched) return
+    const before = cel.read(touched)
+    cel.write(area, new Uint32Array(area.w * area.h))
+    for (let y = 0; y < out.height; y++) {
+      for (let x = 0; x < out.width; x++) {
+        const c = out.data[y * out.width + x]
+        if (alpha(c)) cel.set(target.x + x, target.y + y, c)
+      }
+    }
+    const labels: Record<Turn, string> = {
+      cw: 'Rotate clockwise',
+      ccw: 'Rotate anticlockwise',
+      half: 'Rotate 180°',
+      flipH: 'Flip horizontally',
+      flipV: 'Flip vertically',
+    }
+    this.record(patch(labels[kind], cel, touched, before, cel.read(touched)))
+    if (this.selection) this.selection = clip(target, width, height)
+    this.saved = false
+    this.emit(touched)
   }
 
   private transformCels(
