@@ -1,4 +1,5 @@
 import { alpha, blue, type Color, green, red } from '../color'
+import { medianCut } from '../image'
 
 export interface GifOptions {
   width: number
@@ -112,61 +113,6 @@ function buildPalette(frames: Uint32Array[]) {
     return best
   }
   return { colors, transparent: hasTransparent ? 0 : -1, lookup }
-}
-
-/** Splits the colour box with the widest channel until there are `count` boxes. */
-function medianCut(weighted: [Color, number][], count: number): Color[] {
-  type Box = [Color, number][]
-  const boxes: Box[] = [weighted]
-  const channels = [red, green, blue]
-  const spread = (box: Box) => {
-    let widest = 0
-    let channel = 0
-    channels.forEach((f, i) => {
-      const values = box.map(([c]) => f(c))
-      const range = Math.max(...values) - Math.min(...values)
-      if (range > widest) {
-        widest = range
-        channel = i
-      }
-    })
-    return { widest, channel }
-  }
-  while (boxes.length < count) {
-    let pick = -1
-    let best = 0
-    boxes.forEach((box, i) => {
-      if (box.length > 1) {
-        const { widest } = spread(box)
-        if (widest > best) {
-          best = widest
-          pick = i
-        }
-      }
-    })
-    if (pick < 0) break
-    const box = boxes[pick]
-    const f = channels[spread(box).channel]
-    box.sort((a, b) => f(a[0]) - f(b[0]))
-    const half = box.reduce((n, [, w]) => n + w, 0) / 2
-    let acc = 0
-    let cut = 1
-    for (; cut < box.length - 1; cut++) {
-      acc += box[cut - 1][1]
-      if (acc >= half) break
-    }
-    boxes.splice(pick, 1, box.slice(0, cut), box.slice(cut))
-  }
-  return boxes.map((box) => {
-    let total = 0
-    const sum = [0, 0, 0]
-    for (const [c, w] of box) {
-      total += w
-      channels.forEach((f, i) => (sum[i] += f(c) * w))
-    }
-    const [r, g, b] = sum.map((v) => Math.round(v / total))
-    return (0xff000000 | (b << 16) | (g << 8) | r) >>> 0
-  })
 }
 
 function lzw(indices: Uint8Array, minSize: number, out: ByteWriter) {
