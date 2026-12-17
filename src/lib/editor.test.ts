@@ -176,3 +176,28 @@ describe('editor', () => {
     expect(pixel(e, 9, 9)).toBe(rgba(255, 0, 0))
   })
 })
+
+describe('shift-click', () => {
+  it('draws a line from where the last stroke ended', () => {
+    const e = new Editor()
+    e.load(new Sprite(8, 8), 'test')
+    e.pixelPerfect = false
+    const at = (x: number, y: number, shift = false) => ({
+      x: x + 0.5,
+      y: y + 0.5,
+      secondary: false,
+      shift,
+      alt: false,
+    })
+    e.pointerDown(at(1, 1))
+    e.pointerUp()
+    e.pointerDown(at(5, 1, true))
+    e.pointerUp()
+    const cel = e.sprite.cel(e.layer, e.frame)!
+    for (let x = 1; x <= 5; x++) expect(cel.get(x, 1)).toBe(e.primary)
+    expect(cel.get(0, 1)).toBe(0)
+    e.undo()
+    expect(cel.get(3, 1)).toBe(0)
+    expect(cel.get(1, 1)).toBe(e.primary)
+  })
+})

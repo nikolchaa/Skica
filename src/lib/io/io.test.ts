@@ -6,8 +6,9 @@ import { Raster } from '../raster'
 import { Sprite } from '../sprite'
 import { decodeRuns, encodeRuns, fromBase64, toBase64 } from './base64'
 import { encodeGif } from './gif'
-import { parseLogo, terminalCells, writeLogo } from './hwfetch'
+import { parseLogo, writeLogo } from './hwfetch'
 import { parsePalette, writeGpl, writeHex } from './palette'
+import { encodePng } from './png'
 import { parse, serialize } from './project'
 import { crc32, zip } from './zip'
 
@@ -76,14 +77,6 @@ describe('hwfetch logos', () => {
     const pixels = new Uint32Array([rgba(0, 0, 255), rgba(255, 0, 0)])
     const { text } = writeLogo(pixels, 2, [rgba(255, 0, 0), rgba(0, 0, 255)], [])
     expect(text).toBe('colors: #ff0000 #0000ff\n\n21\n')
-  })
-
-  it('draw half blocks like hwfetch', () => {
-    const a = rgba(255, 0, 0)
-    const b = rgba(0, 255, 0)
-    const cells = terminalCells(new Uint32Array([a, a, 0, 0, b, a, a, 0]), 4)
-    expect(cells[0].map((c) => c.ch).join('')).toBe('▀█▄ ')
-    expect(cells[0][0]).toEqual({ ch: '▀', fg: a, bg: b })
   })
 })
 
@@ -236,5 +229,29 @@ describe('raster', () => {
     r.set(4, 3, rgba(1, 1, 1))
     expect(r.bounds()).toEqual({ x: 1, y: 2, w: 4, h: 2 })
     expect(new Raster(2, 2).bounds()).toBeNull()
+  })
+})
+
+describe('png', () => {
+  it('stores every pixel exactly, scaled', async () => {
+    const pixels = new Uint32Array([rgba(255, 0, 0), rgba(0, 0, 255, 128), 0, rgba(1, 2, 3, 4)])
+    const png = await encodePng(pixels, 2, 2, 3)
+    expect([...png.subarray(0, 8)]).toEqual([137, 80, 78, 71, 13, 10, 26, 10])
+    const view = new DataView(png.buffer)
+    expect([view.getUint32(16), view.getUint32(20)]).toEqual([6, 6])
+
+    const idat = 8 + 25
+    expect(String.fromCharCode(...png.subarray(idat + 4, idat + 8))).toBe('IDAT')
+    const length = view.getUint32(idat)
+    const stream = new Blob([png.subarray(idat + 8, idat + 8 + length)])
+      .stream()
+      .pipeThrough(new DecompressionStream('deflate'))
+    const raw = new Uint8Array(await new Response(stream).arrayBuffer())
+    expect(raw.length).toBe(6 * (6 * 4 + 1))
+    const at = (x: number, y: number) => new DataView(raw.buffer).getUint32(y * 25 + 1 + x * 4, true)
+    expect(at(0, 0)).toBe(pixels[0])
+    expect(at(5, 2)).toBe(pixels[1])
+    expect(at(2, 5)).toBe(pixels[2])
+    expect(at(3, 3)).toBe(pixels[3])
   })
 })

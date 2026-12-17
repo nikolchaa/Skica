@@ -13,7 +13,14 @@ export interface GifOptions {
 /** Pixels at least half opaque are drawn; the rest are left transparent. */
 const solid = (c: Color) => alpha(c) >= 128
 
-export function encodeGif({ width, height, frames, delays, scale = 1, loop = true }: GifOptions): Uint8Array {
+export function encodeGif({
+  width,
+  height,
+  frames,
+  delays,
+  scale = 1,
+  loop = true,
+}: GifOptions): Uint8Array<ArrayBuffer> {
   const out = new ByteWriter()
   const { colors, transparent, lookup } = buildPalette(frames)
   const bits = Math.max(1, Math.ceil(Math.log2(Math.max(2, colors.length))))
@@ -220,7 +227,7 @@ function lzw(indices: Uint8Array, minSize: number, out: ByteWriter) {
 }
 
 class ByteWriter {
-  private buffer = new Uint8Array(1 << 16)
+  private buffer: Uint8Array<ArrayBuffer> = new Uint8Array(1 << 16)
   private length = 0
 
   private room(n: number) {

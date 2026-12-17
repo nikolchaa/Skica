@@ -1,6 +1,6 @@
 import { alpha, type Color, over, parseHex, rgba, TRANSPARENT } from './color'
 import { brush, constrain, ellipse, floodFill, line, rectangle } from './draw'
-import { History, patch } from './history'
+import { type Change, History, patch } from './history'
 import { between, clip, Raster, type Rect, union } from './raster'
 import { composite } from './render'
 import { type Frame, type Layer, newFrame, newLayer, Sprite, type Tag, uid } from './sprite'
@@ -31,7 +31,7 @@ export interface Floating {
 
 interface Stroke {
   raster: Raster
-  before: Uint32Array
+  before: Uint32Array<ArrayBuffer>
   rect: Rect | null
   last: [number, number]
   trail: [number, number][]
@@ -46,7 +46,7 @@ type Drag =
       x0: number
       y0: number
       from: Floating
-      before: Uint32Array
+      before: Uint32Array<ArrayBuffer>
       raster: Raster
       source: Rect
     }
@@ -88,7 +88,7 @@ export const DEFAULT_PALETTE = [
   '#f0b8ff',
 ].map((hex) => parseHex(hex)!)
 
-const readFrom = (data: Uint32Array, width: number, r: Rect) =>
+const readFrom = (data: Uint32Array<ArrayBuffer>, width: number, r: Rect) =>
   new Raster(width, data.length / width, data).read(r)
 
 export class Editor {
@@ -120,12 +120,16 @@ export class Editor {
 
   /** Bumped on every change, for the interface to subscribe to. */
   version = 0
+  /** Bumped only when the document itself changes. */
+  revision = 0
   /** Pixels the canvas has not redrawn yet. */
   private dirty: Rect | 'all' | null = 'all'
   private listeners = new Set<() => void>()
   private stroke: Stroke | null = null
   private drag: Drag | null = null
   private bounce = 1
+  /** Where the last pencil stroke ended, for Shift-click lines. */
+  private lastPoint: [number, number] | null = null
 
   constructor() {
     this.sprite.palette = DEFAULT_PALETTE
@@ -183,8 +187,14 @@ export class Editor {
     this.overlay = null
     this.playing = false
     this.history.clear()
+    this.revision++
     this.saved = true
     this.emit('all')
+  }
+
+  private record(change: Change) {
+    this.history.push(change)
+    this.revision++
   }
 
   undo() {
@@ -199,6 +209,7 @@ export class Editor {
   }
 
   private afterHistory(message: string) {
+    this.revision++
     this.layerIndex = Math.min(this.layerIndex, this.sprite.layers.length - 1)
     this.frameIndex = Math.min(this.frameIndex, this.sprite.frames.length - 1)
     this.saved = false
@@ -214,7 +225,7 @@ export class Editor {
     edit()
     const after = this.sprite.snapshot()
     const to = [this.layerIndex, this.frameIndex]
-    this.history.push({
+    this.record({
       label,
       undo: () => {
         this.sprite.restore(before)
@@ -504,7 +515,7 @@ export class Editor {
     const r = this.region()
     const before = cel.read(r)
     cel.write(r, new Uint32Array(r.w * r.h))
-    this.history.push(patch(label, cel, r, before, cel.read(r)))
+    this.record(patch(label, cel, r, before, cel.read(r)))
     this.saved = false
     this.emit(r)
   }
@@ -523,7 +534,7 @@ export class Editor {
         if (alpha(c)) cel.set(target.x + x, target.y + y, c)
       }
     }
-    this.history.push(patch('Paste', cel, target, before, cel.read(target)))
+    this.record(patch('Paste', cel, target, before, cel.read(target)))
     this.selection = { x: at.x, y: at.y, w: clip.width, h: clip.height }
     this.tool = 'move'
     this.saved = false
@@ -632,16 +643,20 @@ export class Editor {
         if (!this.canPaint()) return
         const raster = this.sprite.ensureCel(this.layer, this.frame)
         const paint = this.tool === 'eraser' ? TRANSPARENT : color
+        const from = p.shift ? this.lastPoint : null
         this.stroke = {
           raster,
           before: raster.data.slice(),
           rect: null,
-          last: [x, y],
+          last: from ?? [x, y],
           trail: [],
           color: paint,
         }
-        this.plot(this.stroke, x, y, paint)
-        if (this.pixelPerfect && this.brushSize === 1) this.trim(this.stroke, x, y)
+        if (from) this.segment(this.stroke, x, y)
+        else {
+          this.plot(this.stroke, x, y, paint)
+          if (this.pixelPerfect && this.brushSize === 1) this.trim(this.stroke, x, y)
+        }
         this.emit(this.stroke.rect ?? undefined)
         return
       }
@@ -666,7 +681,7 @@ export class Editor {
         for (let py = r.y; py < r.y + r.h; py++) {
           for (let px = r.x; px < r.x + r.w; px++) if (this.allowed(px, py)) cel.set(px, py, work.get(px, py))
         }
-        this.history.push(patch('Fill', cel, r, before, cel.read(r)))
+        this.record(patch('Fill', cel, r, before, cel.read(r)))
         this.saved = false
         this.emit(r)
         return
@@ -718,15 +733,8 @@ export class Editor {
 
     const stroke = this.stroke
     if (stroke) {
-      const [lx, ly] = stroke.last
-      if (lx === x && ly === y) return
-      const perfect = this.pixelPerfect && this.brushSize === 1
-      line(lx, ly, x, y, (px, py) => {
-        if (px === lx && py === ly) return
-        this.plot(stroke, px, py, stroke.color)
-        if (perfect) this.trim(stroke, px, py)
-      })
-      stroke.last = [x, y]
+      if (stroke.last[0] === x && stroke.last[1] === y) return
+      this.segment(stroke, x, y)
       this.emit(stroke.rect ?? undefined)
       return
     }
@@ -745,14 +753,26 @@ export class Editor {
     }
   }
 
+  private segment(stroke: Stroke, x: number, y: number) {
+    const [lx, ly] = stroke.last
+    const perfect = this.pixelPerfect && this.brushSize === 1
+    line(lx, ly, x, y, (px, py) => {
+      if (px === lx && py === ly) return
+      this.plot(stroke, px, py, stroke.color)
+      if (perfect) this.trim(stroke, px, py)
+    })
+    stroke.last = [x, y]
+  }
+
   pointerUp() {
     const stroke = this.stroke
     if (stroke) {
       this.stroke = null
+      this.lastPoint = stroke.last
       if (stroke.rect) {
         const label = stroke.color === TRANSPARENT ? 'Erase' : 'Draw'
         const before = readFrom(stroke.before, stroke.raster.width, stroke.rect)
-        this.history.push(patch(label, stroke.raster, stroke.rect, before, stroke.raster.read(stroke.rect)))
+        this.record(patch(label, stroke.raster, stroke.rect, before, stroke.raster.read(stroke.rect)))
         this.saved = false
       }
       this.emit()
@@ -775,7 +795,7 @@ export class Editor {
           if (alpha(c)) cel.set(x, y, c)
         }
       }
-      this.history.push(patch(this.tool === 'line' ? 'Line' : 'Shape', cel, drawn, before, cel.read(drawn)))
+      this.record(patch(this.tool === 'line' ? 'Line' : 'Shape', cel, drawn, before, cel.read(drawn)))
       this.saved = false
       this.emit(drawn)
     } else if (drag.kind === 'select') {
@@ -801,7 +821,7 @@ export class Editor {
     if (moved) {
       const target = clip({ ...source, x: floating.x, y: floating.y }, raster.width, raster.height)
       const r = target ? union(source, target) : source
-      this.history.push(patch('Move', raster, r, readFrom(before, raster.width, r), raster.read(r)))
+      this.record(patch('Move', raster, r, readFrom(before, raster.width, r), raster.read(r)))
       this.saved = false
     }
     this.emit('all')
@@ -835,7 +855,7 @@ export class Editor {
   }
 
   /** The frame as it looks with every visible layer, as RGBA bytes. */
-  flatten(frameIndex = this.frameIndex): Uint32Array {
+  flatten(frameIndex = this.frameIndex): Uint32Array<ArrayBuffer> {
     const out = new Uint32Array(this.sprite.width * this.sprite.height)
     composite(this.sprite, frameIndex, out)
     return out

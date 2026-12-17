@@ -23,7 +23,7 @@ export function encodeRuns(pixels: Uint32Array): Uint8Array {
   return new Uint8Array(new Uint32Array(runs).buffer)
 }
 
-export function decodeRuns(bytes: Uint8Array, length: number): Uint32Array {
+export function decodeRuns(bytes: Uint8Array, length: number): Uint32Array<ArrayBuffer> {
   const runs = new Uint32Array(bytes.slice().buffer)
   const out = new Uint32Array(length)
   let at = 0

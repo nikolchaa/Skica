@@ -8,12 +8,12 @@ export interface Rect {
 }
 
 export class Raster {
-  readonly data: Uint32Array
+  readonly data: Uint32Array<ArrayBuffer>
 
   constructor(
     readonly width: number,
     readonly height: number,
-    data?: Uint32Array,
+    data?: Uint32Array<ArrayBuffer>,
   ) {
     this.data = data ?? new Uint32Array(width * height)
   }
@@ -34,7 +34,7 @@ export class Raster {
     return new Raster(this.width, this.height, this.data.slice())
   }
 
-  read(r: Rect): Uint32Array {
+  read(r: Rect): Uint32Array<ArrayBuffer> {
     const out = new Uint32Array(r.w * r.h)
     for (let y = 0; y < r.h; y++) {
       const start = (r.y + y) * this.width + r.x

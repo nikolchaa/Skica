@@ -113,33 +113,3 @@ export function writeLogo(
   if (match.length) header.push(`match: ${match.join(' ')}`)
   return { text: `${header.join('\n')}\n\n${rows.join('\n')}\n`, colors, warnings }
 }
-
-export interface Cell {
-  ch: string
-  fg: Color | null
-  bg: Color | null
-}
-
-/** The half-block cells hwfetch prints for a frame. */
-export function terminalCells(pixels: Uint32Array, width: number): Cell[][] {
-  const height = pixels.length / width
-  const at = (x: number, y: number) => {
-    const c = y < height ? pixels[y * width + x] : 0
-    return alpha(c) >= 128 ? (c | 0xff000000) >>> 0 : null
-  }
-  const lines: Cell[][] = []
-  for (let y = 0; y < height; y += 2) {
-    const line: Cell[] = []
-    for (let x = 0; x < width; x++) {
-      const top = at(x, y)
-      const bottom = at(x, y + 1)
-      if (top === null && bottom === null) line.push({ ch: ' ', fg: null, bg: null })
-      else if (bottom === null) line.push({ ch: '▀', fg: top, bg: null })
-      else if (top === null) line.push({ ch: '▄', fg: bottom, bg: null })
-      else if (top === bottom) line.push({ ch: '█', fg: top, bg: null })
-      else line.push({ ch: '▀', fg: top, bg: bottom })
-    }
-    lines.push(line)
-  }
-  return lines
-}
