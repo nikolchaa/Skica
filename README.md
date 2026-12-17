@@ -12,6 +12,7 @@ A fast pixel art editor and animator that runs in the browser.
 - **Export:** PNG at any whole scale, animated GIF, sprite sheets with JSON for game engines, and each frame as a PNG in a zip.
 - **Open:** PNG, WebP, BMP and JPEG images, the first frame of a GIF, palettes and hwfetch logos, by menu or by dropping them on the window.
 - **Paste** pictures from other apps. One bigger than the canvas opens a dialog to scale it down, smoothly or keeping hard pixels, cut it to a few colours or the palette's, then paste it or start a new sprite from it. Edit → Paste image (Ctrl+Shift+V) opens it for any picture.
+- **Phones and tablets:** the panels fold into a drawer, two fingers pinch and pan, and once a pen such as the S-Pen has drawn, fingers only move around, so a resting palm can't draw. The pen's side button draws in the second colour.
 - **Undo** for everything, and your work stays in the browser between visits. Nothing is uploaded anywhere.
 
 Press <kbd>?</kbd> for the keyboard shortcuts.

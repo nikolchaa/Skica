@@ -17,6 +17,7 @@ import { PreviewPanel } from '@/components/PreviewPanel'
 import { StatusBar } from '@/components/StatusBar'
 import { Timeline } from '@/components/Timeline'
 import { OptionsBar, Toolbar } from '@/components/Toolbar'
+import { cx } from '@/components/ui'
 import { useEditor } from '@/hooks/useEditor'
 import { usePlayback } from '@/hooks/usePlayback'
 import { useShortcuts } from '@/hooks/useShortcuts'
@@ -27,6 +28,7 @@ import { editor } from '@/lib/store'
 export function App() {
   const [dialog, setDialog] = useState<DialogName>(null)
   const [dragging, setDragging] = useState(false)
+  const [panels, setPanels] = useState(false)
   const close = useCallback(() => setDialog(null), [])
   const commands = useMemo(() => makeCommands(setDialog), [])
   const incoming = useEditor((e) => e.incoming)
@@ -70,14 +72,23 @@ export function App() {
       }}
     >
       <MenuBar commands={commands} />
-      <OptionsBar commands={commands} />
+      <OptionsBar commands={commands} onPanels={() => setPanels((open) => !open)} />
       <div className="flex min-h-0 flex-1">
         <Toolbar commands={commands} />
         <main className="flex min-w-0 flex-1 flex-col">
           <Canvas />
           <Timeline commands={commands} />
         </main>
-        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-ink-700 bg-ink-850">
+        {panels && (
+          <div className="fixed inset-0 z-30 bg-black/50 lg:hidden" onClick={() => setPanels(false)} />
+        )}
+        <aside
+          className={cx(
+            'w-72 max-w-[85vw] shrink-0 flex-col overflow-y-auto border-l border-ink-700 bg-ink-850',
+            panels ? 'fixed inset-y-0 right-0 z-40 flex shadow-2xl shadow-black/60' : 'hidden',
+            'lg:static lg:z-auto lg:flex lg:shadow-none',
+          )}
+        >
           <ColorPanel />
           <PalettePanel />
           <LayersPanel />

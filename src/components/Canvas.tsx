@@ -266,14 +266,49 @@ export function Canvas() {
       return {
         x: (mx - x) / zoom,
         y: (my - y) / zoom,
-        secondary: ev.button === 2,
+        // A pen's side button counts as the right button.
+        secondary: ev.button === 2 || (ev.pointerType === 'pen' && (ev.buttons & 2) !== 0),
         shift: ev.shiftKey,
         alt: ev.altKey,
       }
     }
 
+    // Two fingers pinch and pan; the stroke the first one started is taken back.
+    // Once a pen has drawn, a single finger pans too, so a resting palm can't draw.
+    const fingers = new Map<number, [number, number]>()
+    let pen = false
+    let pinch: { distance: number; mid: [number, number]; zoom: number; x: number; y: number } | null = null
+    const span = () => {
+      const [[ax, ay], [bx, by]] = [...fingers.values()]
+      const rect = canvas.getBoundingClientRect()
+      return {
+        distance: Math.max(1, Math.hypot(bx - ax, by - ay)),
+        mid: [(ax + bx) / 2 - rect.left, (ay + by) / 2 - rect.top] as [number, number],
+      }
+    }
+
     const down = (ev: PointerEvent) => {
-      canvas.setPointerCapture(ev.pointerId)
+      try {
+        canvas.setPointerCapture(ev.pointerId)
+      } catch {
+        // Not a pointer the browser is tracking.
+      }
+      if (ev.pointerType === 'pen') pen = true
+      if (ev.pointerType === 'touch') {
+        fingers.set(ev.pointerId, [ev.clientX, ev.clientY])
+        if (fingers.size >= 2) {
+          if (!pinch) {
+            editor.cancel()
+            pan = null
+            pinch = { ...span(), ...editor.view }
+          }
+          return
+        }
+        if (pen) {
+          pan = { x: ev.clientX, y: ev.clientY, vx: editor.view.x, vy: editor.view.y }
+          return
+        }
+      }
       if (ev.button === 1 || space || editor.tool === 'pan') {
         pan = { x: ev.clientX, y: ev.clientY, vx: editor.view.x, vy: editor.view.y }
         schedule()
@@ -283,6 +318,18 @@ export function Canvas() {
       editor.pointerDown(spriteAt(ev))
     }
     const move = (ev: PointerEvent) => {
+      if (ev.pointerType === 'touch' && fingers.has(ev.pointerId)) {
+        fingers.set(ev.pointerId, [ev.clientX, ev.clientY])
+        if (pinch && fingers.size >= 2) {
+          const { distance, mid } = span()
+          const zoom = Math.min(128, Math.max(1, Math.round((pinch.zoom * distance) / pinch.distance)))
+          const sx = (pinch.mid[0] - pinch.x) / pinch.zoom
+          const sy = (pinch.mid[1] - pinch.y) / pinch.zoom
+          editor.set('view', { zoom, x: mid[0] - sx * zoom, y: mid[1] - sy * zoom })
+          return
+        }
+      }
+      if (pinch) return
       if (pan) {
         editor.set('view', { ...editor.view, x: pan.vx + ev.clientX - pan.x, y: pan.vy + ev.clientY - pan.y })
         return
@@ -290,7 +337,14 @@ export function Canvas() {
       const p = spriteAt(ev)
       editor.pointerMove({ ...p, secondary: (ev.buttons & 2) !== 0 })
     }
-    const up = () => {
+    const up = (ev: PointerEvent) => {
+      if (ev.pointerType === 'touch') {
+        fingers.delete(ev.pointerId)
+        if (pinch) {
+          if (fingers.size === 0) pinch = null
+          return
+        }
+      }
       if (pan) {
         pan = null
         schedule()

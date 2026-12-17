@@ -848,6 +848,28 @@ export class Editor {
     stroke.last = [x, y]
   }
 
+  /** Takes back a stroke or drag that hasn't ended, as when a second finger lands. */
+  cancel() {
+    const stroke = this.stroke
+    if (stroke) {
+      this.stroke = null
+      stroke.raster.data.set(stroke.before)
+      this.emit('all')
+      return
+    }
+    const drag = this.drag
+    if (!drag) return
+    this.drag = null
+    if (drag.kind === 'shape') this.overlay = null
+    if (drag.kind === 'select') this.selection = null
+    if (drag.kind === 'move') {
+      drag.raster.data.set(drag.before)
+      this.floating = null
+      if (this.selection) this.selection = { ...drag.source }
+    }
+    this.emit('all')
+  }
+
   pointerUp() {
     const stroke = this.stroke
     if (stroke) {

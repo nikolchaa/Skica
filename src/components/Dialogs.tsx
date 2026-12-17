@@ -54,7 +54,7 @@ function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-6"
+      className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-3 sm:p-6"
       onPointerDown={(e) => e.target === e.currentTarget && close()}
     >
       <form

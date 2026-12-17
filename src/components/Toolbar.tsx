@@ -8,14 +8,17 @@ import {
   Hand,
   Maximize,
   Minus,
+  PanelRight,
   Move,
   PaintBucket,
   Pencil,
   Pipette,
   Plus,
+  Redo2,
   Slash,
   Square,
   SquareDashed,
+  Undo2,
   type LucideIcon,
 } from 'lucide-react'
 import { useEditor } from '@/hooks/useEditor'
@@ -42,7 +45,7 @@ export function Toolbar({ commands }: { commands: Commands }) {
   const primary = useEditor((e) => e.primary)
   const secondary = useEditor((e) => e.secondary)
   return (
-    <aside className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-ink-700 bg-ink-850 py-2">
+    <aside className="flex w-11 shrink-0 flex-col items-center gap-0.5 overflow-y-auto border-r border-ink-700 bg-ink-850 py-2">
       {TOOLS.map(([id, icon, command]) => (
         <IconButton
           key={id}
@@ -74,7 +77,7 @@ export function css(c: number) {
   return `rgba(${c & 0xff}, ${(c >>> 8) & 0xff}, ${(c >>> 16) & 0xff}, ${(c >>> 24) / 255})`
 }
 
-export function OptionsBar({ commands }: { commands: Commands }) {
+export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanels: () => void }) {
   const tool = useEditor((e) => e.tool)
   const size = useEditor((e) => e.brushSize)
   const round = useEditor((e) => e.roundBrush)
@@ -85,6 +88,9 @@ export function OptionsBar({ commands }: { commands: Commands }) {
   const grid = useEditor((e) => e.grid)
   const onion = useEditor((e) => e.onion)
   const zoom = useEditor((e) => e.view.zoom)
+  useEditor((e) => e.version)
+  const canUndo = editor.history.canUndo
+  const canRedo = editor.history.canRedo
 
   const brushed = tool === 'pencil' || tool === 'eraser' || tool === 'line'
   const hint: Partial<Record<ToolId, string>> = {
@@ -96,8 +102,12 @@ export function OptionsBar({ commands }: { commands: Commands }) {
   }
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-4 border-b border-ink-700 bg-ink-850 px-3">
-      <span className="w-24 font-medium text-ink-100">{commands[tool].label}</span>
+    <div className="flex h-10 shrink-0 items-center gap-4 overflow-x-auto border-b border-ink-700 bg-ink-850 px-3 whitespace-nowrap">
+      <div className="flex shrink-0 items-center gap-0.5">
+        <IconButton icon={Undo2} label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={commands.undo.run} />
+        <IconButton icon={Redo2} label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={commands.redo.run} />
+      </div>
+      <span className="hidden w-24 shrink-0 font-medium text-ink-100 sm:inline">{commands[tool].label}</span>
       {brushed && (
         <>
           <NumberField
@@ -140,9 +150,9 @@ export function OptionsBar({ commands }: { commands: Commands }) {
           />
         </div>
       )}
-      {hint[tool] && <span className="text-ink-400">{hint[tool]}</span>}
+      {hint[tool] && <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>}
 
-      <div className="ml-auto flex items-center gap-0.5">
+      <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <IconButton icon={Grid3x3} label="Pixel grid" active={grid} onClick={commands.grid.run} />
         <IconButton icon={Ghost} label="Onion skin (O)" active={onion} onClick={commands.onion.run} />
         <span className="mx-2 h-5 border-l border-ink-700" />
@@ -151,6 +161,9 @@ export function OptionsBar({ commands }: { commands: Commands }) {
         <IconButton icon={Plus} label="Zoom in (+)" onClick={commands.zoomIn.run} />
         <IconButton icon={Maximize} label="Fit to window (0)" onClick={commands.fit.run} />
       </div>
+      <span className="sticky right-0 -mr-3 shrink-0 border-l border-ink-700 bg-ink-850 px-1.5 lg:hidden">
+        <IconButton icon={PanelRight} label="Panels" onClick={onPanels} />
+      </span>
     </div>
   )
 }

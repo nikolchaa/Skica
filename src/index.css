@@ -20,13 +20,26 @@
 }
 
 html,
-body,
-#root {
+body {
   height: 100%;
+}
+
+/* The visible height on phones, whose browser bars come and go. */
+#root {
+  height: 100dvh;
+  --label: 6rem;
+}
+
+@media (width >= 40rem) {
+  #root {
+    --label: 10rem;
+  }
 }
 
 body {
   @apply overflow-hidden bg-ink-900 font-sans text-[13px] text-ink-200 antialiased select-none;
+  overscroll-behavior: none;
+  touch-action: manipulation;
 }
 
 input,

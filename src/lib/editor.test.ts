@@ -251,3 +251,16 @@ describe('turning', () => {
     expect(e.sprite.cel(e.layer, e.frame)!.get(1, 0)).toBe(rgba(255, 0, 0))
   })
 })
+
+describe('cancel', () => {
+  it('takes back a stroke that has not ended', () => {
+    const e = new Editor()
+    e.load(new Sprite(8, 8), 'cancel')
+    e.pointerDown({ x: 1.5, y: 1.5, secondary: false, shift: false, alt: false })
+    e.pointerMove({ x: 5.5, y: 1.5, secondary: false, shift: false, alt: false })
+    e.cancel()
+    e.pointerUp()
+    expect(e.sprite.cel(e.layer, e.frame)!.isEmpty()).toBe(true)
+    expect(e.history.canUndo).toBe(false)
+  })
+})

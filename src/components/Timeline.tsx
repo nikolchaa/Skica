@@ -22,7 +22,7 @@ export function Timeline({ commands }: { commands: Commands }) {
 
   return (
     <footer className="flex max-h-64 shrink-0 flex-col border-t border-ink-700 bg-ink-850">
-      <div className="flex h-9 items-center gap-0.5 border-b border-ink-700 px-2">
+      <div className="flex h-9 shrink-0 items-center gap-0.5 overflow-x-auto border-b border-ink-700 px-2 whitespace-nowrap">
         <IconButton icon={ChevronLeft} label="Previous frame (,)" onClick={commands.previousFrame.run} />
         <IconButton
           icon={playing ? Pause : Play}
@@ -106,7 +106,7 @@ export function Timeline({ commands }: { commands: Commands }) {
       <div className="min-h-0 overflow-auto">
         <div className="relative w-max min-w-full pb-1">
           {tags.length > 0 && (
-            <div className="relative h-6" style={{ marginLeft: 160 }}>
+            <div className="relative h-6" style={{ marginLeft: 'var(--label)' }}>
               {tags.map((t, i) => (
                 <button
                   key={t.id}
@@ -124,7 +124,7 @@ export function Timeline({ commands }: { commands: Commands }) {
               ))}
             </div>
           )}
-          <div className="flex h-6 items-center" style={{ paddingLeft: 160 }}>
+          <div className="flex h-6 items-center" style={{ paddingLeft: 'var(--label)' }}>
             {frames.map((f, i) => (
               <button
                 key={f.id}
@@ -148,7 +148,7 @@ export function Timeline({ commands }: { commands: Commands }) {
                   type="button"
                   onClick={() => editor.set('layerIndex', li)}
                   className={cx(
-                    'sticky left-0 z-10 h-7 w-40 shrink-0 truncate border-r border-ink-700 bg-inherit px-3 text-left',
+                    'sticky left-0 z-10 h-7 w-(--label) shrink-0 truncate border-r border-ink-700 bg-inherit px-3 text-left',
                     li === layerIndex ? 'text-ink-100' : 'text-ink-400',
                     !l.visible && 'line-through opacity-60',
                   )}
