@@ -10,7 +10,8 @@ A fast pixel art editor and animator that runs in the browser.
 - **Animation:** layers with opacity and locking, frames with their own durations, and tags that play forward, in reverse or ping-pong. Onion skin and a live preview.
 - **Colour:** HSV picker with alpha, palettes from GIMP (`.gpl`), JASC (`.pal`) and plain hex files, or from the colours a sprite already uses.
 - **Export:** PNG at any whole scale, animated GIF, sprite sheets with JSON for game engines, and each frame as a PNG in a zip.
-- **Open:** PNG, WebP, BMP and JPEG images, the first frame of a GIF, palettes and hwfetch logos, by menu or by dropping them on the window. Images pasted from other apps land as a selection.
+- **Open:** PNG, WebP, BMP and JPEG images, the first frame of a GIF, palettes and hwfetch logos, by menu or by dropping them on the window.
+- **Paste** pictures from other apps. One bigger than the canvas opens a dialog to scale it down, smoothly or keeping hard pixels, cut it to a few colours or the palette's, then paste it or start a new sprite from it. Edit → Paste image (Ctrl+Shift+V) opens it for any picture.
 - **Undo** for everything, and your work stays in the browser between visits. Nothing is uploaded anywhere.
 
 Press <kbd>?</kbd> for the keyboard shortcuts.

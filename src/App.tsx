@@ -7,6 +7,7 @@ import {
   ExportDialog,
   HwfetchDialog,
   NewSpriteDialog,
+  PasteDialog,
   ShortcutsDialog,
 } from '@/components/Dialogs'
 import { LayersPanel } from '@/components/LayersPanel'
@@ -16,6 +17,7 @@ import { PreviewPanel } from '@/components/PreviewPanel'
 import { StatusBar } from '@/components/StatusBar'
 import { Timeline } from '@/components/Timeline'
 import { OptionsBar, Toolbar } from '@/components/Toolbar'
+import { useEditor } from '@/hooks/useEditor'
 import { usePlayback } from '@/hooks/usePlayback'
 import { useShortcuts } from '@/hooks/useShortcuts'
 import { autosave, restore } from '@/lib/autosave'
@@ -27,8 +29,10 @@ export function App() {
   const [dragging, setDragging] = useState(false)
   const close = useCallback(() => setDialog(null), [])
   const commands = useMemo(() => makeCommands(setDialog), [])
+  const incoming = useEditor((e) => e.incoming)
+  const closePaste = useCallback(() => editor.set('incoming', null), [])
 
-  useShortcuts(commands, dialog === null)
+  useShortcuts(commands, dialog === null && incoming === null)
   usePlayback()
 
   useEffect(() => {
@@ -87,6 +91,7 @@ export function App() {
       {dialog === 'export' && <ExportDialog close={close} />}
       {dialog === 'hwfetch' && <HwfetchDialog close={close} />}
       {dialog === 'shortcuts' && <ShortcutsDialog close={close} commands={commands} />}
+      {incoming && <PasteDialog source={incoming} close={closePaste} />}
       {dragging && (
         <div className="pointer-events-none fixed inset-3 z-40 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-accent-soft">
           <p className="rounded-lg bg-ink-900 px-4 py-2 text-ink-100">Drop to open</p>

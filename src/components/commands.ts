@@ -1,4 +1,4 @@
-import { exportLogo, openFile, saveProject, shareClipboard } from '@/lib/files'
+import { exportLogo, openFile, pasteImage, saveProject, shareClipboard } from '@/lib/files'
 import { editor } from '@/lib/store'
 import type { ToolId } from '@/lib/editor'
 import { fitView, viewport, zoomAt } from './Canvas'
@@ -50,6 +50,7 @@ export function commands(open: (dialog: DialogName) => void) {
       },
     },
     paste: { label: 'Paste', keys: 'Ctrl+V', run: () => e.paste(), enabled: () => e.clipboard !== null },
+    pasteImage: { label: 'Paste image…', keys: 'Ctrl+Shift+V', run: () => void pasteImage(e) },
     clear: { label: 'Clear', keys: 'Delete', run: () => e.clearSelection() },
     selectAll: { label: 'Select all', keys: 'Ctrl+A', run: () => e.selectAll() },
     deselect: {
@@ -155,7 +156,7 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
   { label: 'File', items: ['new', 'open', '-', 'save', 'saveAs', '-', 'export', 'hwfetch', 'exportLogo'] },
   {
     label: 'Edit',
-    items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'clear', '-', 'selectAll', 'deselect'],
+    items: ['undo', 'redo', '-', 'cut', 'copy', 'paste', 'pasteImage', 'clear', '-', 'selectAll', 'deselect'],
   },
   { label: 'Sprite', items: ['canvasSize', 'scaleUp', 'scaleDown', '-', 'flipH', 'flipV'] },
   {

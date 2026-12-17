@@ -1,8 +1,17 @@
 import { Check as CheckIcon, Copy, FolderOpen, Save, X } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
 import { useEditor } from '@/hooks/useEditor'
 import { toHex } from '@/lib/color'
-import { exportImage, type ExportOptions, exportLogo, logoText, openAny, pickFile } from '@/lib/files'
+import {
+  exportImage,
+  type ExportOptions,
+  exportLogo,
+  logoText,
+  openAny,
+  pickFile,
+  spriteFrom,
+} from '@/lib/files'
+import { colorsOf, hardEdges, reduceColors, resample, toPalette } from '@/lib/image'
 import { MAX_COLORS } from '@/lib/io/hwfetch'
 import { Raster } from '@/lib/raster'
 import { Sprite } from '@/lib/sprite'
@@ -502,7 +511,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
     ],
   ],
   ['File', ['new', 'open', 'save', 'saveAs', 'export', 'hwfetch']],
-  ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'clear', 'selectAll', 'deselect']],
+  ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteImage', 'clear', 'selectAll', 'deselect']],
   [
     'Frames and layers',
     ['newFrame', 'duplicateFrame', 'previousFrame', 'nextFrame', 'play', 'onion', 'newLayer', 'mergeDown'],
@@ -557,6 +566,167 @@ export function ShortcutsDialog({ close, commands }: { close: () => void; comman
             </div>
           </dl>
         </section>
+      </div>
+    </Modal>
+  )
+}
+
+type Colours = 'keep' | 'reduce' | 'palette'
+
+/** A picture from outside, sized and tidied before it's pasted or made a sprite. */
+export function PasteDialog({ source, close }: { source: Raster; close: () => void }) {
+  const canvas = editor.sprite
+  const ratio = source.width / source.height
+  const fit = (w: number, h: number) => {
+    const k = Math.min(w / source.width, h / source.height, 1)
+    return [Math.max(1, Math.round(source.width * k)), Math.max(1, Math.round(source.height * k))] as const
+  }
+  const [size, setSize] = useState<readonly [number, number]>(() => fit(canvas.width, canvas.height))
+  const [locked, setLocked] = useState(true)
+  const [smooth, setSmooth] = useState(true)
+  const [hard, setHard] = useState(true)
+  const [colors, setColors] = useState<Colours>('keep')
+  const [count, setCount] = useState(MAX_COLORS)
+  const ref = useRef<HTMLCanvasElement>(null)
+
+  const setWidth = (w: number) => setSize([w, locked ? Math.max(1, Math.round(w / ratio)) : size[1]])
+  const setHeight = (h: number) => setSize([locked ? Math.max(1, Math.round(h * ratio)) : size[0], h])
+
+  const result = useMemo(() => {
+    let r = resample(source, size[0], size[1], smooth)
+    if (hard) r = hardEdges(r)
+    if (colors === 'reduce') r = reduceColors(r, count)
+    if (colors === 'palette') r = toPalette(r, editor.sprite.palette)
+    return r
+  }, [source, size, smooth, hard, colors, count])
+  const used = useMemo(() => colorsOf(result).length, [result])
+
+  useEffect(() => {
+    const c = ref.current
+    if (!c) return
+    c.width = result.width
+    c.height = result.height
+    const bytes = new Uint8ClampedArray(result.data.buffer.slice(0))
+    c.getContext('2d')!.putImageData(new ImageData(bytes, result.width, result.height), 0, 0)
+  }, [result])
+
+  const zoom = Math.min(320 / result.width, 220 / result.height)
+  const shown = zoom >= 1 ? Math.floor(zoom) : zoom
+
+  const paste = () => {
+    const x = Math.floor((canvas.width - result.width) / 2)
+    const y = Math.floor((canvas.height - result.height) / 2)
+    editor.place(result, x, y)
+    close()
+  }
+  const newSprite = () => {
+    if (!editor.saved && !confirm(`Start a new sprite and lose the changes to ${editor.name}?`)) return
+    editor.load(spriteFrom(result), 'pasted')
+    close()
+  }
+
+  return (
+    <Modal
+      title="Paste image"
+      close={close}
+      onSubmit={paste}
+      wide
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button onClick={newSprite}>New sprite</Button>
+          <Button type="submit" primary>
+            Paste
+          </Button>
+        </>
+      }
+    >
+      <p className="text-ink-400 tabular-nums">
+        A {source.width} × {source.height} picture; the canvas is {canvas.width} × {canvas.height}.
+      </p>
+      <div className="grid gap-5 md:grid-cols-[1fr_20rem]">
+        <div className="checker grid min-h-56 place-items-center overflow-hidden rounded-md">
+          <canvas
+            ref={ref}
+            className="[image-rendering:pixelated]"
+            style={{ width: result.width * shown, height: result.height * shown }}
+          />
+        </div>
+        <div className="space-y-4">
+          <div className="space-y-2">
+            <div className="flex items-center gap-3">
+              <NumberField label="Width" value={size[0]} min={1} max={2048} onChange={setWidth} />
+              <NumberField
+                label="Height"
+                value={size[1]}
+                min={1}
+                max={2048}
+                onChange={setHeight}
+                suffix="px"
+              />
+            </div>
+            <Check checked={locked} onChange={setLocked}>
+              Keep the proportions
+            </Check>
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  ['Fit the canvas', fit(canvas.width, canvas.height)],
+                  ['Original', fit(2048, 2048)],
+                  ['Half', [Math.max(1, Math.round(size[0] / 2)), Math.max(1, Math.round(size[1] / 2))]],
+                ] as const
+              ).map(([label, s]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={() => setSize(s)}
+                  className="h-7 rounded-md border border-ink-600 px-2.5 text-ink-300 hover:text-ink-100"
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="space-y-1.5">
+            <span className="text-ink-400">Scaling</span>
+            <Choice
+              value={smooth ? 'smooth' : 'sharp'}
+              onChange={(v) => setSmooth(v === 'smooth')}
+              options={[
+                ['smooth', 'Smooth'],
+                ['sharp', 'Sharp'],
+              ]}
+            />
+            <p className="text-[12px] text-ink-400">
+              {smooth
+                ? 'Averages the pixels each one covers, for pictures.'
+                : 'Keeps one pixel from each area, for pixel art that was scaled up.'}
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <span className="text-ink-400">Colours</span>
+            <Choice
+              value={colors}
+              onChange={setColors}
+              options={[
+                ['keep', 'Keep'],
+                ['reduce', 'Reduce'],
+                ['palette', 'Palette'],
+              ]}
+            />
+            {colors === 'reduce' && (
+              <NumberField label="To" value={count} min={2} max={256} onChange={setCount} suffix="colours" />
+            )}
+            <p className="text-[12px] text-ink-400 tabular-nums">
+              {colors === 'palette' ? 'Each pixel takes the closest palette colour. ' : ''}
+              {used} colour{used === 1 ? '' : 's'}
+              {used > MAX_COLORS ? `, more than an hwfetch logo's ${MAX_COLORS}` : ''}
+            </p>
+          </div>
+          <Check checked={hard} onChange={setHard}>
+            Solid or clear pixels, nothing in between
+          </Check>
+        </div>
       </div>
     </Modal>
   )

@@ -1,4 +1,5 @@
 import type { Editor } from './editor'
+import { colorsOf } from './image'
 import { encodeGif } from './io/gif'
 import { parseLogo, writeLogo } from './io/hwfetch'
 import { parsePalette, writeGpl, writeHex } from './io/palette'
@@ -125,11 +126,17 @@ export function openAny(editor: Editor, file: File) {
       editor.say(`Loaded ${colors.length} colours`)
       return
     }
+    const picture = file.type.startsWith('image/') ? await imageRaster(file) : null
+    // Too big to edit as it is: it can be scaled down first.
+    if (picture && (picture.width > 2048 || picture.height > 2048)) {
+      editor.set('incoming', picture)
+      return
+    }
     if (!editor.saved && !confirm(`Open ${file.name} and lose the changes to ${editor.name}?`)) return
     let sprite: Sprite
     if (extension === EXTENSION) sprite = parse(await file.text())
     else if (extension === '.txt') sprite = parseLogo(await file.text())
-    else if (file.type.startsWith('image/')) sprite = await imageSprite(file)
+    else if (picture) sprite = spriteFrom(picture)
     else throw new Error(`Skica can't open ${extension} files`)
     projectHandle = null
     editor.load(sprite, stem(file.name))
@@ -137,22 +144,27 @@ export function openAny(editor: Editor, file: File) {
   })
 }
 
+/** Pictures this big or smaller can be pasted and scaled down. */
+const LARGEST = 8192
+
 export async function imageRaster(file: Blob): Promise<Raster> {
   const bitmap = await createImageBitmap(file, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
   const { width, height } = bitmap
-  if (width > 2048 || height > 2048) throw new Error('Skica opens images up to 2048 × 2048 pixels')
+  if (width > LARGEST || height > LARGEST) {
+    bitmap.close()
+    throw new Error(`Skica takes pictures up to ${LARGEST} × ${LARGEST} pixels`)
+  }
   const ctx = new OffscreenCanvas(width, height).getContext('2d')!
   ctx.drawImage(bitmap, 0, 0)
   bitmap.close()
   return new Raster(width, height, new Uint32Array(ctx.getImageData(0, 0, width, height).data.buffer))
 }
 
-export async function imageSprite(file: Blob): Promise<Sprite> {
-  const cel = await imageRaster(file)
-  const { width, height } = cel
-  const sprite = new Sprite(width, height)
+/** A one-layer sprite of `cel`, with its colours as the palette when there are few. */
+export function spriteFrom(cel: Raster): Sprite {
+  const sprite = new Sprite(cel.width, cel.height)
   sprite.setCel(sprite.layers[0], sprite.frames[0], cel)
-  const used = [...new Set(cel.data.filter((c) => c >>> 24 === 255))]
+  const used = colorsOf(cel)
   if (used.length <= 64) sprite.palette = used
   return sprite
 }
@@ -288,12 +300,40 @@ export function shareClipboard(editor: Editor) {
 }
 
 /** Pastes an image from another app, or else what was last copied here. */
+/** Pastes an image from another app, or else what was last copied here. A
+ * picture bigger than the canvas waits for a size first. */
 export async function pasteEvent(editor: Editor, data: DataTransfer | null) {
   const image = [...(data?.files ?? [])].find((f) => f.type.startsWith('image/'))
   if (image) {
     await attempt(editor, async () => {
-      editor.clipboard = await imageRaster(image)
-      editor.paste()
+      const picture = await imageRaster(image)
+      const { width, height } = editor.sprite
+      if (picture.width > width || picture.height > height) editor.set('incoming', picture)
+      else {
+        editor.clipboard = picture
+        editor.paste()
+      }
     })
   } else if (editor.clipboard) editor.paste()
+}
+
+/** The picture on the system clipboard, sized in the paste dialog whatever its size. */
+export function pasteImage(editor: Editor) {
+  return attempt(editor, async () => {
+    let items: ClipboardItems
+    try {
+      items = await navigator.clipboard.read()
+    } catch {
+      editor.say('The browser kept the clipboard from Skica; press Ctrl+V instead')
+      return
+    }
+    for (const item of items) {
+      const type = item.types.find((t) => t.startsWith('image/'))
+      if (type) {
+        editor.set('incoming', await imageRaster(await item.getType(type)))
+        return
+      }
+    }
+    editor.say('There’s no picture on the clipboard')
+  })
 }

@@ -116,6 +116,8 @@ export class Editor {
   name = 'untitled'
   saved = true
   clipboard: Raster | null = null
+  /** A picture from outside, waiting for its size before it's pasted. */
+  incoming: Raster | null = null
   message = ''
 
   /** Bumped on every change, for the interface to subscribe to. */
@@ -539,6 +541,14 @@ export class Editor {
     this.tool = 'move'
     this.saved = false
     this.emit(target)
+  }
+
+  /** Pastes `raster` with its top left at `x, y`, selected and ready to move. */
+  place(raster: Raster, x: number, y: number) {
+    this.drop()
+    this.clipboard = raster
+    this.selection = { x, y, w: raster.width, h: raster.height }
+    this.paste()
   }
 
   // Playback
