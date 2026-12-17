@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Canvas } from '@/components/Canvas'
+import { ColorPanel } from '@/components/ColorPanel'
+import { commands as makeCommands, type DialogName } from '@/components/commands'
+import {
+  CanvasSizeDialog,
+  ExportDialog,
+  HwfetchDialog,
+  NewSpriteDialog,
+  ShortcutsDialog,
+} from '@/components/Dialogs'
+import { LayersPanel } from '@/components/LayersPanel'
+import { MenuBar } from '@/components/MenuBar'
+import { PalettePanel } from '@/components/PalettePanel'
+import { PreviewPanel } from '@/components/PreviewPanel'
+import { StatusBar } from '@/components/StatusBar'
+import { Timeline } from '@/components/Timeline'
+import { OptionsBar, Toolbar } from '@/components/Toolbar'
+import { usePlayback } from '@/hooks/usePlayback'
+import { useShortcuts } from '@/hooks/useShortcuts'
+import { autosave, restore } from '@/lib/autosave'
+import { openAny } from '@/lib/files'
+import { editor } from '@/lib/store'
+
+export function App() {
+  const [dialog, setDialog] = useState<DialogName>(null)
+  const [dragging, setDragging] = useState(false)
+  const close = useCallback(() => setDialog(null), [])
+  const commands = useMemo(() => makeCommands(setDialog), [])
+
+  useShortcuts(commands, dialog === null)
+  usePlayback()
+
+  useEffect(() => {
+    let stop = () => {}
+    let cancelled = false
+    void restore().then((saved) => {
+      if (cancelled) return
+      if (saved) {
+        editor.load(saved.sprite, saved.name)
+        editor.saved = saved.saved
+      }
+      stop = autosave(editor)
+    })
+    return () => {
+      cancelled = true
+      stop()
+    }
+  }, [])
+
+  return (
+    <div
+      className="flex h-full flex-col"
+      onMouseDown={(e) => (e.target as HTMLElement).closest('button') && e.preventDefault()}
+      onDragOver={(e) => {
+        if (!e.dataTransfer.types.includes('Files')) return
+        e.preventDefault()
+        setDragging(true)
+      }}
+      onDragLeave={(e) => e.relatedTarget === null && setDragging(false)}
+      onDrop={(e) => {
+        e.preventDefault()
+        setDragging(false)
+        const file = e.dataTransfer.files[0]
+        if (file) void openAny(editor, file)
+      }}
+    >
+      <MenuBar commands={commands} />
+      <OptionsBar commands={commands} />
+      <div className="flex min-h-0 flex-1">
+        <Toolbar commands={commands} />
+        <main className="flex min-w-0 flex-1 flex-col">
+          <Canvas />
+          <Timeline commands={commands} />
+        </main>
+        <aside className="flex w-72 shrink-0 flex-col overflow-y-auto border-l border-ink-700 bg-ink-850">
+          <ColorPanel />
+          <PalettePanel />
+          <LayersPanel />
+          <PreviewPanel onLogo={() => setDialog('hwfetch')} />
+        </aside>
+      </div>
+      <StatusBar />
+
+      {dialog === 'new' && <NewSpriteDialog close={close} />}
+      {dialog === 'canvas' && <CanvasSizeDialog close={close} />}
+      {dialog === 'export' && <ExportDialog close={close} />}
+      {dialog === 'hwfetch' && <HwfetchDialog close={close} />}
+      {dialog === 'shortcuts' && <ShortcutsDialog close={close} commands={commands} />}
+      {dragging && (
+        <div className="pointer-events-none fixed inset-3 z-40 grid place-items-center rounded-2xl border-2 border-dashed border-accent bg-accent-soft">
+          <p className="rounded-lg bg-ink-900 px-4 py-2 text-ink-100">Drop to open</p>
+        </div>
+      )}
+    </div>
+  )
+}

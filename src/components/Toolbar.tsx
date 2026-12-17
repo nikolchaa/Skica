@@ -1,0 +1,156 @@
+import {
+  Circle,
+  Eraser,
+  FlipHorizontal,
+  FlipVertical,
+  Ghost,
+  Grid3x3,
+  Hand,
+  Maximize,
+  Minus,
+  Move,
+  PaintBucket,
+  Pencil,
+  Pipette,
+  Plus,
+  Slash,
+  Square,
+  SquareDashed,
+  type LucideIcon,
+} from 'lucide-react'
+import { useEditor } from '@/hooks/useEditor'
+import type { ToolId } from '@/lib/editor'
+import { editor } from '@/lib/store'
+import type { Commands } from './commands'
+import { Check, IconButton, NumberField } from './ui'
+
+const TOOLS: [ToolId, LucideIcon, keyof Commands][] = [
+  ['pencil', Pencil, 'pencil'],
+  ['eraser', Eraser, 'eraser'],
+  ['fill', PaintBucket, 'fill'],
+  ['picker', Pipette, 'picker'],
+  ['line', Slash, 'line'],
+  ['rect', Square, 'rect'],
+  ['ellipse', Circle, 'ellipse'],
+  ['select', SquareDashed, 'select'],
+  ['move', Move, 'move'],
+  ['pan', Hand, 'pan'],
+]
+
+export function Toolbar({ commands }: { commands: Commands }) {
+  const tool = useEditor((e) => e.tool)
+  const primary = useEditor((e) => e.primary)
+  const secondary = useEditor((e) => e.secondary)
+  return (
+    <aside className="flex w-11 shrink-0 flex-col items-center gap-0.5 border-r border-ink-700 bg-ink-850 py-2">
+      {TOOLS.map(([id, icon, command]) => (
+        <IconButton
+          key={id}
+          icon={icon}
+          size={17}
+          label={`${commands[command].label} (${commands[command].keys})`}
+          active={tool === id}
+          onClick={() => editor.set('tool', id)}
+        />
+      ))}
+      <button
+        type="button"
+        title="Swap colours (X)"
+        onClick={commands.swap.run}
+        className="relative mt-auto size-8 shrink-0"
+      >
+        <span className="checker absolute right-0 bottom-0 size-5 rounded-sm border border-ink-500">
+          <span className="block size-full rounded-sm" style={{ background: css(secondary) }} />
+        </span>
+        <span className="checker absolute top-0 left-0 size-5 rounded-sm border border-ink-300">
+          <span className="block size-full rounded-sm" style={{ background: css(primary) }} />
+        </span>
+      </button>
+    </aside>
+  )
+}
+
+export function css(c: number) {
+  return `rgba(${c & 0xff}, ${(c >>> 8) & 0xff}, ${(c >>> 16) & 0xff}, ${(c >>> 24) / 255})`
+}
+
+export function OptionsBar({ commands }: { commands: Commands }) {
+  const tool = useEditor((e) => e.tool)
+  const size = useEditor((e) => e.brushSize)
+  const round = useEditor((e) => e.roundBrush)
+  const perfect = useEditor((e) => e.pixelPerfect)
+  const fill = useEditor((e) => e.fillShapes)
+  const mirrorX = useEditor((e) => e.mirrorX)
+  const mirrorY = useEditor((e) => e.mirrorY)
+  const grid = useEditor((e) => e.grid)
+  const onion = useEditor((e) => e.onion)
+  const zoom = useEditor((e) => e.view.zoom)
+
+  const brushed = tool === 'pencil' || tool === 'eraser' || tool === 'line'
+  const hint: Partial<Record<ToolId, string>> = {
+    fill: 'Alt-click fills that colour everywhere',
+    picker: 'Right-click picks the second colour; Alt picks from this layer only',
+    select: 'Drag to select; click to deselect',
+    move: 'Drag to move the selection, or the whole layer',
+    pan: 'Or hold Space, or drag with the middle button',
+  }
+
+  return (
+    <div className="flex h-10 shrink-0 items-center gap-4 border-b border-ink-700 bg-ink-850 px-3">
+      <span className="w-24 font-medium text-ink-100">{commands[tool].label}</span>
+      {brushed && (
+        <>
+          <NumberField
+            label="Size"
+            value={size}
+            min={1}
+            max={64}
+            onChange={(v) => editor.set('brushSize', v)}
+            suffix="px"
+          />
+          <Check checked={round} onChange={(v) => editor.set('roundBrush', v)}>
+            Round
+          </Check>
+        </>
+      )}
+      {tool === 'pencil' && (
+        <Check checked={perfect} onChange={(v) => editor.set('pixelPerfect', v)}>
+          Pixel-perfect
+        </Check>
+      )}
+      {(tool === 'rect' || tool === 'ellipse') && (
+        <Check checked={fill} onChange={(v) => editor.set('fillShapes', v)}>
+          Filled
+        </Check>
+      )}
+      {(brushed || tool === 'rect' || tool === 'ellipse') && (
+        <div className="flex items-center gap-0.5">
+          <span className="mr-1 text-ink-400">Mirror</span>
+          <IconButton
+            icon={FlipHorizontal}
+            label="Mirror left and right"
+            active={mirrorX}
+            onClick={() => editor.set('mirrorX', !mirrorX)}
+          />
+          <IconButton
+            icon={FlipVertical}
+            label="Mirror top and bottom"
+            active={mirrorY}
+            onClick={() => editor.set('mirrorY', !mirrorY)}
+          />
+        </div>
+      )}
+      {hint[tool] && <span className="text-ink-400">{hint[tool]}</span>}
+
+      <div className="ml-auto flex items-center gap-0.5">
+        <IconButton icon={Grid3x3} label="Pixel grid" active={grid} onClick={commands.grid.run} />
+        <IconButton icon={Ghost} label="Onion skin (O)" active={onion} onClick={commands.onion.run} />
+        <span className="mx-2 h-5 border-l border-ink-700" />
+        <IconButton icon={Minus} label="Zoom out (-)" onClick={commands.zoomOut.run} />
+        <span className="w-12 text-center text-ink-300 tabular-nums">{zoom * 100}%</span>
+        <IconButton icon={Plus} label="Zoom in (+)" onClick={commands.zoomIn.run} />
+        <IconButton icon={Maximize} label="Fit to window (0)" onClick={commands.fit.run} />
+      </div>
+    </div>
+  )
+}

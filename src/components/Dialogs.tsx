@@ -1,0 +1,563 @@
+import { Check as CheckIcon, Copy, FolderOpen, Save, X } from 'lucide-react'
+import { type FormEvent, type ReactNode, useEffect, useMemo, useState } from 'react'
+import { useEditor } from '@/hooks/useEditor'
+import { toHex } from '@/lib/color'
+import { exportImage, type ExportOptions, exportLogo, logoText, openAny, pickFile } from '@/lib/files'
+import { MAX_COLORS } from '@/lib/io/hwfetch'
+import { Raster } from '@/lib/raster'
+import { Sprite } from '@/lib/sprite'
+import { editor } from '@/lib/store'
+import { fitView, viewport } from './Canvas'
+import type { Commands } from './commands'
+import { TerminalPreview } from './PreviewPanel'
+import { css } from './Toolbar'
+import { Button, Check, cx, IconButton, NumberField } from './ui'
+
+function Modal({
+  title,
+  close,
+  children,
+  footer,
+  onSubmit,
+  wide = false,
+}: {
+  title: string
+  close: () => void
+  children: ReactNode
+  footer?: ReactNode
+  onSubmit?: () => void
+  wide?: boolean
+}) {
+  useEffect(() => {
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      e.stopPropagation()
+      close()
+    }
+    window.addEventListener('keydown', escape, true)
+    return () => window.removeEventListener('keydown', escape, true)
+  }, [close])
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault()
+    onSubmit?.()
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 grid place-items-center bg-black/55 p-6"
+      onPointerDown={(e) => e.target === e.currentTarget && close()}
+    >
+      <form
+        onSubmit={submit}
+        role="dialog"
+        aria-label={title}
+        className={cx(
+          'flex max-h-full w-full flex-col rounded-xl border border-ink-600 bg-ink-800 shadow-2xl shadow-black/60',
+          wide ? 'max-w-3xl' : 'max-w-md',
+        )}
+      >
+        <header className="flex h-11 shrink-0 items-center justify-between border-b border-ink-700 pr-2 pl-4">
+          <h2 className="font-semibold text-ink-100">{title}</h2>
+          <IconButton icon={X} label="Close" onClick={close} />
+        </header>
+        <div className="min-h-0 space-y-4 overflow-y-auto p-4">{children}</div>
+        {footer && (
+          <footer className="flex shrink-0 justify-end gap-2 border-t border-ink-700 px-4 py-3">
+            {footer}
+          </footer>
+        )}
+      </form>
+    </div>
+  )
+}
+
+function Choice<T extends string>({
+  value,
+  options,
+  onChange,
+}: {
+  value: T
+  options: [T, string][]
+  onChange: (value: T) => void
+}) {
+  return (
+    <div className="flex rounded-lg bg-ink-900 p-0.5">
+      {options.map(([v, label]) => (
+        <button
+          key={v}
+          type="button"
+          onClick={() => onChange(v)}
+          className={cx(
+            'h-7 flex-1 rounded-md px-2 whitespace-nowrap transition-colors',
+            v === value ? 'bg-ink-600 text-ink-100' : 'text-ink-400 hover:text-ink-100',
+          )}
+        >
+          {label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+const SIZES: [number, number, string][] = [
+  [16, 16, '16'],
+  [32, 32, '32'],
+  [64, 64, '64'],
+  [128, 128, '128'],
+  [40, 40, 'hwfetch logo'],
+]
+
+export function NewSpriteDialog({ close }: { close: () => void }) {
+  const [width, setWidth] = useState(editor.sprite.width)
+  const [height, setHeight] = useState(editor.sprite.height)
+  const [background, setBackground] = useState<'clear' | 'secondary'>('clear')
+  const saved = useEditor((e) => e.saved)
+
+  const create = () => {
+    const sprite = new Sprite(width, height)
+    sprite.palette = editor.sprite.palette
+    if (background === 'secondary') {
+      const cel = new Raster(width, height)
+      cel.data.fill(editor.secondary)
+      sprite.setCel(sprite.layers[0], sprite.frames[0], cel)
+    }
+    editor.load(sprite, 'untitled')
+    close()
+  }
+
+  return (
+    <Modal
+      title="New sprite"
+      close={close}
+      onSubmit={create}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" primary>
+            Create
+          </Button>
+        </>
+      }
+    >
+      <div className="flex gap-4">
+        <NumberField label="Width" value={width} min={1} max={2048} onChange={setWidth} suffix="px" />
+        <NumberField label="Height" value={height} min={1} max={2048} onChange={setHeight} suffix="px" />
+      </div>
+      <div className="flex flex-wrap gap-1.5">
+        {SIZES.map(([w, h, label]) => (
+          <button
+            key={label}
+            type="button"
+            onClick={() => {
+              setWidth(w)
+              setHeight(h)
+            }}
+            className={cx(
+              'h-7 rounded-md border px-2.5',
+              w === width && h === height
+                ? 'border-accent text-accent'
+                : 'border-ink-600 text-ink-300 hover:text-ink-100',
+            )}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <div className="space-y-1.5">
+        <span className="text-ink-400">Background</span>
+        <Choice
+          value={background}
+          onChange={setBackground}
+          options={[
+            ['clear', 'Transparent'],
+            ['secondary', 'Second colour'],
+          ]}
+        />
+      </div>
+      <p className="text-ink-400">
+        The palette carries over.{!saved && ' Changes that are not saved to a file will be lost.'}
+      </p>
+    </Modal>
+  )
+}
+
+export function CanvasSizeDialog({ close }: { close: () => void }) {
+  const [width, setWidth] = useState(editor.sprite.width)
+  const [height, setHeight] = useState(editor.sprite.height)
+  const [anchor, setAnchor] = useState<[number, number]>([0.5, 0.5])
+
+  const apply = () => {
+    editor.resizeCanvas(width, height, anchor[0], anchor[1])
+    editor.set('view', fitView(viewport.width, viewport.height))
+    close()
+  }
+
+  return (
+    <Modal
+      title="Canvas size"
+      close={close}
+      onSubmit={apply}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" primary>
+            Resize
+          </Button>
+        </>
+      }
+    >
+      <div className="flex items-start gap-6">
+        <div className="space-y-3">
+          <NumberField label="Width" value={width} min={1} max={2048} onChange={setWidth} suffix="px" />
+          <NumberField label="Height" value={height} min={1} max={2048} onChange={setHeight} suffix="px" />
+        </div>
+        <div className="space-y-1.5">
+          <span className="text-ink-400">Keep the art at</span>
+          <div className="grid w-fit grid-cols-3 gap-1">
+            {[0, 0.5, 1].flatMap((y) =>
+              [0, 0.5, 1].map((x) => (
+                <button
+                  key={`${x}-${y}`}
+                  type="button"
+                  title="Anchor"
+                  onClick={() => setAnchor([x, y])}
+                  className={cx(
+                    'size-7 rounded-md border',
+                    anchor[0] === x && anchor[1] === y
+                      ? 'border-accent bg-accent'
+                      : 'border-ink-600 hover:border-ink-400',
+                  )}
+                />
+              )),
+            )}
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+export function ExportDialog({ close }: { close: () => void }) {
+  const frames = editor.sprite.frames.length
+  const tags = editor.sprite.tags
+  const { width, height } = editor.sprite
+  const [o, setO] = useState<ExportOptions>({
+    kind: frames > 1 ? 'gif' : 'png',
+    scale: Math.max(1, Math.min(8, Math.floor(512 / Math.max(width, height)))),
+    columns: frames,
+    json: true,
+    from: 0,
+    to: frames - 1,
+  })
+  const set = (change: Partial<ExportOptions>) => setO({ ...o, ...change })
+  const count = o.kind === 'png' ? 1 : o.to - o.from + 1
+  const columns = Math.max(1, Math.min(o.columns, count))
+  const size =
+    o.kind === 'sheet'
+      ? [width * columns * o.scale, height * Math.ceil(count / columns) * o.scale]
+      : [width * o.scale, height * o.scale]
+  const range =
+    tags.find((t) => t.from === o.from && t.to === o.to)?.id ??
+    (o.from === 0 && o.to === frames - 1 ? 'all' : 'custom')
+
+  return (
+    <Modal
+      title="Export"
+      close={close}
+      onSubmit={() => {
+        void exportImage(editor, o)
+        close()
+      }}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" primary>
+            Export
+          </Button>
+        </>
+      }
+    >
+      <Choice
+        value={o.kind}
+        onChange={(kind) => set({ kind })}
+        options={[
+          ['png', 'PNG'],
+          ['gif', 'GIF'],
+          ['sheet', 'Sprite sheet'],
+          ['frames', 'Frames'],
+        ]}
+      />
+      <p className="text-ink-400">
+        {
+          {
+            png: 'The frame you are on, as a PNG image.',
+            gif: 'An animated GIF that loops. Partly transparent pixels become solid or clear.',
+            sheet: 'Every frame on one PNG, with a JSON file of where each frame sits, for game engines.',
+            frames: 'A zip with a PNG for each frame.',
+          }[o.kind]
+        }
+      </p>
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
+        <NumberField
+          label="Scale"
+          value={o.scale}
+          min={1}
+          max={32}
+          onChange={(scale) => set({ scale })}
+          suffix="×"
+        />
+        {o.kind !== 'png' && (
+          <label className="flex items-center gap-1.5">
+            <span className="text-ink-400">Frames</span>
+            <select
+              value={range}
+              onChange={(e) => {
+                const tag = tags.find((t) => t.id === e.target.value)
+                set(
+                  tag
+                    ? { from: tag.from, to: tag.to, columns: tag.to - tag.from + 1 }
+                    : { from: 0, to: frames - 1, columns: frames },
+                )
+              }}
+              className="h-7 rounded-md border border-ink-600 bg-ink-850 px-1.5 text-ink-100 outline-none"
+            >
+              <option value="all">All {frames}</option>
+              {tags.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name} ({t.from + 1}–{t.to + 1})
+                </option>
+              ))}
+              {range === 'custom' && <option value="custom">Custom</option>}
+            </select>
+          </label>
+        )}
+        {o.kind === 'sheet' && (
+          <>
+            <NumberField
+              label="Columns"
+              value={columns}
+              min={1}
+              max={count}
+              onChange={(c) => set({ columns: c })}
+            />
+            <Check checked={o.json} onChange={(json) => set({ json })}>
+              JSON data
+            </Check>
+          </>
+        )}
+      </div>
+      <p className="text-ink-300 tabular-nums">
+        {size[0]} × {size[1]} px{o.kind === 'frames' && ` × ${count}`}
+      </p>
+    </Modal>
+  )
+}
+
+function makeAccent(color: number) {
+  const rest = editor.sprite.palette.filter((c) => (c | 0xff000000) >>> 0 !== color)
+  editor.setPalette([color, ...rest], 'hwfetch accent')
+}
+
+export function HwfetchDialog({ close }: { close: () => void }) {
+  const match = useEditor((e) => e.sprite.match)
+  const version = useEditor((e) => e.version)
+  const [copied, setCopied] = useState(false)
+  const result = useMemo(() => {
+    void version
+    try {
+      return { ...logoText(editor), error: null }
+    } catch (e) {
+      return { text: '', colors: [], warnings: [], error: (e as Error).message }
+    }
+  }, [version])
+
+  return (
+    <Modal title="hwfetch logo" close={close} wide footer={<Button onClick={close}>Done</Button>}>
+      <p className="text-ink-400">
+        hwfetch draws two pixels per character, in up to {MAX_COLORS} colours. The first colour is its accent,
+        used for the labels; palette order decides it.
+      </p>
+      <div className="grid gap-4 md:grid-cols-[1fr_15rem]">
+        <div className="min-w-0 space-y-2">
+          <TerminalPreview version={version} fit={480} />
+          {result.error ? (
+            <p className="rounded-md border border-[#ff8f8f55] bg-[#ff8f8f14] p-3 text-[#ffb3b3]">
+              {result.error}
+            </p>
+          ) : (
+            <pre className="max-h-48 overflow-auto rounded-md bg-ink-950 p-3 font-mono text-[12px] leading-snug text-ink-200 select-text">
+              {result.text}
+            </pre>
+          )}
+          {result.warnings.map((w) => (
+            <p key={w} className="text-[#ffd479]">
+              {w}
+            </p>
+          ))}
+        </div>
+        <div className="space-y-4">
+          <div className="space-y-1.5">
+            <span className="text-ink-400">Colours</span>
+            <ol className="space-y-1">
+              {result.colors.map((c, i) => (
+                <li key={c}>
+                  <button
+                    type="button"
+                    disabled={i === 0}
+                    title={i === 0 ? undefined : 'Make this the accent'}
+                    onClick={() => makeAccent(c)}
+                    className="group flex h-6 w-full items-center gap-2 rounded px-1 font-mono text-[12px] hover:bg-ink-700 disabled:hover:bg-transparent"
+                  >
+                    <span className="w-3 text-ink-400">{i + 1}</span>
+                    <span
+                      className="size-4 rounded-sm border border-ink-600"
+                      style={{ background: css(c) }}
+                    />
+                    {toHex(c, false)}
+                    {i === 0 ? (
+                      <span className="ml-auto font-sans text-accent">accent</span>
+                    ) : (
+                      <span className="ml-auto hidden font-sans text-ink-400 group-hover:inline">
+                        make accent
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ol>
+          </div>
+          <label className="block space-y-1.5">
+            <span className="text-ink-400">Distro IDs it stands for</span>
+            <input
+              key={match.join(' ')}
+              defaultValue={match.join(' ')}
+              placeholder="fedora"
+              spellCheck={false}
+              onBlur={(e) => {
+                const ids = e.target.value.split(/[\s,]+/).filter(Boolean)
+                if (ids.join(' ') !== match.join(' ')) editor.setMatch(ids)
+              }}
+              className="h-8 w-full rounded-md border border-ink-600 bg-ink-850 px-2 font-mono text-ink-100 outline-none placeholder:text-ink-500 focus:border-accent"
+            />
+            <span className="block text-[12px] text-ink-400">
+              The ID= and ID_LIKE= values from os-release.
+            </span>
+          </label>
+          <div className="flex flex-col gap-1.5">
+            <Button
+              disabled={!!result.error}
+              onClick={() => {
+                void navigator.clipboard.writeText(result.text).then(() => {
+                  setCopied(true)
+                  setTimeout(() => setCopied(false), 1500)
+                })
+              }}
+            >
+              <span className="flex items-center justify-center gap-2">
+                {copied ? <CheckIcon size={15} /> : <Copy size={15} />}
+                {copied ? 'Copied' : 'Copy text'}
+              </span>
+            </Button>
+            <Button disabled={!!result.error} onClick={() => void exportLogo(editor)}>
+              <span className="flex items-center justify-center gap-2">
+                <Save size={15} /> Save .txt
+              </span>
+            </Button>
+            <Button
+              onClick={() =>
+                void pickFile('.txt').then((file) => {
+                  if (file) void openAny(editor, file)
+                })
+              }
+            >
+              <span className="flex items-center justify-center gap-2">
+                <FolderOpen size={15} /> Open a logo…
+              </span>
+            </Button>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  )
+}
+
+const GROUPS: [string, (keyof Commands)[]][] = [
+  [
+    'Tools',
+    [
+      'pencil',
+      'eraser',
+      'fill',
+      'picker',
+      'line',
+      'rect',
+      'ellipse',
+      'select',
+      'move',
+      'pan',
+      'swap',
+      'smaller',
+      'bigger',
+    ],
+  ],
+  ['File', ['new', 'open', 'save', 'saveAs', 'export', 'hwfetch']],
+  ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'clear', 'selectAll', 'deselect']],
+  [
+    'Frames and layers',
+    ['newFrame', 'duplicateFrame', 'previousFrame', 'nextFrame', 'play', 'onion', 'newLayer', 'mergeDown'],
+  ],
+  ['View', ['zoomIn', 'zoomOut', 'fit', 'grid']],
+]
+
+export function ShortcutsDialog({ close, commands }: { close: () => void; commands: Commands }) {
+  return (
+    <Modal title="Keyboard shortcuts" close={close} wide>
+      <div className="grid gap-x-8 gap-y-5 sm:grid-cols-2">
+        {GROUPS.map(([group, ids]) => (
+          <section key={group}>
+            <h3 className="mb-1.5 text-[11px] font-semibold tracking-wider text-ink-400 uppercase">
+              {group}
+            </h3>
+            <dl className="space-y-1">
+              {ids.map((id) => {
+                const c = commands[id]
+                return (
+                  <div key={id} className="flex justify-between gap-4">
+                    <dt className="text-ink-200">{c.label}</dt>
+                    <dd>
+                      <kbd className="rounded border border-ink-600 bg-ink-900 px-1.5 py-0.5 font-sans text-[11px] text-ink-300">
+                        {c.keys}
+                      </kbd>
+                    </dd>
+                  </div>
+                )
+              })}
+            </dl>
+          </section>
+        ))}
+        <section>
+          <h3 className="mb-1.5 text-[11px] font-semibold tracking-wider text-ink-400 uppercase">Mouse</h3>
+          <dl className="space-y-1 text-ink-200">
+            <div className="flex justify-between gap-4">
+              <dt>Second colour</dt>
+              <dd className="text-ink-400">Right button</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Pan</dt>
+              <dd className="text-ink-400">Space or middle button</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Zoom</dt>
+              <dd className="text-ink-400">Wheel</dd>
+            </div>
+            <div className="flex justify-between gap-4">
+              <dt>Straight line from the last point</dt>
+              <dd className="text-ink-400">Shift-click</dd>
+            </div>
+          </dl>
+        </section>
+      </div>
+    </Modal>
+  )
+}

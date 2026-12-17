@@ -2,5 +2,6 @@
   "singleQuote": true,
   "semi": false,
   "printWidth": 110,
-  "plugins": ["prettier-plugin-tailwindcss"]
+  "plugins": ["prettier-plugin-tailwindcss"],
+  "tailwindStylesheet": "./src/index.css"
 }
