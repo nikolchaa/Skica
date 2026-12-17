@@ -112,119 +112,123 @@ export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanel
   }
 
   return (
-    <div className="flex h-10 shrink-0 items-center gap-4 overflow-x-auto border-b border-ink-700 bg-ink-850 px-3 whitespace-nowrap">
-      <div className="flex shrink-0 items-center gap-0.5">
-        <IconButton icon={Undo2} label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={commands.undo.run} />
-        <IconButton icon={Redo2} label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={commands.redo.run} />
-      </div>
-      <span className="hidden w-24 shrink-0 font-medium text-ink-100 sm:inline">{commands[tool].label}</span>
-      {brushed && (
-        <>
-          <NumberField
-            label="Size"
-            value={size}
-            min={1}
-            max={64}
-            onChange={(v) => editor.set('brushSize', v)}
-            suffix="px"
-          />
-          <Check checked={round} onChange={(v) => editor.set('roundBrush', v)}>
-            Round
-          </Check>
-        </>
-      )}
-      {tool === 'pencil' && (
-        <Check checked={perfect} onChange={(v) => editor.set('pixelPerfect', v)}>
-          Pixel-perfect
-        </Check>
-      )}
-      {(tool === 'rect' || tool === 'ellipse') && (
-        <Check checked={fill} onChange={(v) => editor.set('fillShapes', v)}>
-          Filled
-        </Check>
-      )}
-      {(brushed || tool === 'rect' || tool === 'ellipse') && (
-        <div className="flex items-center gap-0.5">
-          <span className="mr-1 text-ink-400">Mirror</span>
-          <IconButton
-            icon={FlipHorizontal}
-            label="Mirror left and right"
-            active={mirrorX}
-            onClick={() => editor.set('mirrorX', !mirrorX)}
-          />
-          <IconButton
-            icon={FlipVertical}
-            label="Mirror top and bottom"
-            active={mirrorY}
-            onClick={() => editor.set('mirrorY', !mirrorY)}
-          />
+    <div className="flex h-10 shrink-0 items-center border-b border-ink-700 bg-ink-850">
+      <div className="flex h-full min-w-0 flex-1 items-center gap-4 overflow-x-auto px-3 whitespace-nowrap">
+        <div className="flex shrink-0 items-center gap-0.5">
+          <IconButton icon={Undo2} label="Undo (Ctrl+Z)" disabled={!canUndo} onClick={commands.undo.run} />
+          <IconButton icon={Redo2} label="Redo (Ctrl+Y)" disabled={!canRedo} onClick={commands.redo.run} />
         </div>
-      )}
-      {(tool === 'select' || tool === 'wand') && (
-        <div className="flex shrink-0 rounded-md bg-ink-900 p-0.5">
-          {(
-            [
-              ['replace', 'New'],
-              ['add', 'Add'],
-              ['subtract', 'Subtract'],
-              ['intersect', 'Intersect'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => editor.set('selectMode', id)}
-              className={cx(
-                'h-6 rounded px-2 text-[12px]',
-                mode === id ? 'bg-ink-600 text-ink-100' : 'text-ink-400 hover:text-ink-100',
-              )}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-      )}
-      {tool === 'wand' && (
-        <>
-          <NumberField
-            label="Tolerance"
-            value={tolerance}
-            min={0}
-            max={255}
-            onChange={(v) => editor.set('tolerance', v)}
-          />
-          <Check checked={contiguous} onChange={(v) => editor.set('contiguous', v)}>
-            Connected only
+        <span className="hidden w-24 shrink-0 font-medium text-ink-100 sm:inline">
+          {commands[tool].label}
+        </span>
+        {brushed && (
+          <>
+            <NumberField
+              label="Size"
+              value={size}
+              min={1}
+              max={64}
+              onChange={(v) => editor.set('brushSize', v)}
+              suffix="px"
+            />
+            <Check checked={round} onChange={(v) => editor.set('roundBrush', v)}>
+              Round
+            </Check>
+          </>
+        )}
+        {tool === 'pencil' && (
+          <Check checked={perfect} onChange={(v) => editor.set('pixelPerfect', v)}>
+            Pixel-perfect
           </Check>
-          <Check checked={sampleAll} onChange={(v) => editor.set('sampleAll', v)}>
-            All layers
+        )}
+        {(tool === 'rect' || tool === 'ellipse') && (
+          <Check checked={fill} onChange={(v) => editor.set('fillShapes', v)}>
+            Filled
           </Check>
-        </>
-      )}
-      {tool === 'move' && transform && (
-        <div className="flex shrink-0 items-center gap-2">
-          <span className="text-ink-300 tabular-nums">
-            {Math.round(((((transform.angle * 180) / Math.PI) % 360) + 360) % 360)}° ·{' '}
-            {Math.round(transform.sx * 100)}% × {Math.round(transform.sy * 100)}%
-          </span>
-          <IconButton icon={Check2} label="Apply (Enter)" onClick={() => editor.apply()} />
-          <IconButton icon={X} label="Cancel (Esc)" onClick={() => editor.cancelTransform()} />
-        </div>
-      )}
-      {hint[tool] && !(tool === 'move' && transform) && (
-        <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>
-      )}
+        )}
+        {(brushed || tool === 'rect' || tool === 'ellipse') && (
+          <div className="flex items-center gap-0.5">
+            <span className="mr-1 text-ink-400">Mirror</span>
+            <IconButton
+              icon={FlipHorizontal}
+              label="Mirror left and right"
+              active={mirrorX}
+              onClick={() => editor.set('mirrorX', !mirrorX)}
+            />
+            <IconButton
+              icon={FlipVertical}
+              label="Mirror top and bottom"
+              active={mirrorY}
+              onClick={() => editor.set('mirrorY', !mirrorY)}
+            />
+          </div>
+        )}
+        {(tool === 'select' || tool === 'wand') && (
+          <div className="flex shrink-0 rounded-md bg-ink-900 p-0.5">
+            {(
+              [
+                ['replace', 'New'],
+                ['add', 'Add'],
+                ['subtract', 'Subtract'],
+                ['intersect', 'Intersect'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => editor.set('selectMode', id)}
+                className={cx(
+                  'h-6 rounded px-2 text-[12px]',
+                  mode === id ? 'bg-ink-600 text-ink-100' : 'text-ink-400 hover:text-ink-100',
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+        {tool === 'wand' && (
+          <>
+            <NumberField
+              label="Tolerance"
+              value={tolerance}
+              min={0}
+              max={255}
+              onChange={(v) => editor.set('tolerance', v)}
+            />
+            <Check checked={contiguous} onChange={(v) => editor.set('contiguous', v)}>
+              Connected only
+            </Check>
+            <Check checked={sampleAll} onChange={(v) => editor.set('sampleAll', v)}>
+              All layers
+            </Check>
+          </>
+        )}
+        {tool === 'move' && transform && (
+          <div className="flex shrink-0 items-center gap-2">
+            <span className="text-ink-300 tabular-nums">
+              {Math.round(((((transform.angle * 180) / Math.PI) % 360) + 360) % 360)}° ·{' '}
+              {Math.round(transform.sx * 100)}% × {Math.round(transform.sy * 100)}%
+            </span>
+            <IconButton icon={Check2} label="Apply (Enter)" onClick={() => editor.apply()} />
+            <IconButton icon={X} label="Cancel (Esc)" onClick={() => editor.cancelTransform()} />
+          </div>
+        )}
+        {hint[tool] && !(tool === 'move' && transform) && (
+          <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>
+        )}
 
-      <div className="ml-auto flex shrink-0 items-center gap-0.5">
-        <IconButton icon={Grid3x3} label="Pixel grid" active={grid} onClick={commands.grid.run} />
-        <IconButton icon={Ghost} label="Onion skin (O)" active={onion} onClick={commands.onion.run} />
-        <span className="mx-2 h-5 border-l border-ink-700" />
-        <IconButton icon={Minus} label="Zoom out (-)" onClick={commands.zoomOut.run} />
-        <span className="w-12 text-center text-ink-300 tabular-nums">{zoom * 100}%</span>
-        <IconButton icon={Plus} label="Zoom in (+)" onClick={commands.zoomIn.run} />
-        <IconButton icon={Maximize} label="Fit to window (0)" onClick={commands.fit.run} />
+        <div className="ml-auto flex shrink-0 items-center gap-0.5">
+          <IconButton icon={Grid3x3} label="Pixel grid" active={grid} onClick={commands.grid.run} />
+          <IconButton icon={Ghost} label="Onion skin (O)" active={onion} onClick={commands.onion.run} />
+          <span className="mx-2 h-5 border-l border-ink-700" />
+          <IconButton icon={Minus} label="Zoom out (-)" onClick={commands.zoomOut.run} />
+          <span className="w-12 text-center text-ink-300 tabular-nums">{zoom * 100}%</span>
+          <IconButton icon={Plus} label="Zoom in (+)" onClick={commands.zoomIn.run} />
+          <IconButton icon={Maximize} label="Fit to window (0)" onClick={commands.fit.run} />
+        </div>
       </div>
-      <span className="sticky right-0 -mr-3 shrink-0 border-l border-ink-700 bg-ink-850 px-1.5 lg:hidden">
+      <span className="flex h-full shrink-0 items-center border-l border-ink-700 px-1.5 lg:hidden">
         <IconButton icon={PanelRight} label="Panels" onClick={onPanels} />
       </span>
     </div>
