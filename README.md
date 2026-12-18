@@ -4,6 +4,11 @@ A fast pixel art editor and animator that runs in the browser.
 
 ![Skica with a sunrise animation open](assets/screenshot.png)
 
+<p>
+  <img src="assets/focus.png" alt="The same animation in focus mode, with the colours open" width="72%" />
+  <img src="assets/phone.png" alt="Skica on a phone" width="24%" />
+</p>
+
 ## Features
 
 - **Drawing:** pencil with pixel-perfect strokes, eraser, fill, line, rectangle and ellipse, and colour picker. Brush size and shape, mirroring, and Shift-click for a straight line from where the last stroke ended.
