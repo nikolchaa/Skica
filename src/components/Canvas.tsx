@@ -6,15 +6,45 @@ import { outline, type Selection } from '@/lib/selection'
 import { composite } from '@/lib/render'
 import { editor } from '@/lib/store'
 
-const ZOOMS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128]
+// Below 100%, steps that keep whole pixels of the sprite on whole screen pixels where they can.
+const ZOOMS = [
+  1 / 16,
+  1 / 12,
+  1 / 8,
+  1 / 6,
+  1 / 4,
+  1 / 3,
+  1 / 2,
+  2 / 3,
+  1,
+  2,
+  3,
+  4,
+  5,
+  6,
+  8,
+  10,
+  12,
+  16,
+  20,
+  24,
+  32,
+  40,
+  48,
+  64,
+  96,
+  128,
+]
+const MIN_ZOOM = ZOOMS[0]
+const MAX_ZOOM = ZOOMS[ZOOMS.length - 1]
 
 /** The canvas area's size in CSS pixels, for zooming from menus and keys. */
 export function fitView(viewWidth: number, viewHeight: number) {
   const { width, height } = editor.sprite
-  const zoom = Math.max(
-    1,
-    Math.min(64, Math.floor(Math.min((viewWidth * 0.85) / width, (viewHeight * 0.85) / height))),
-  )
+  const fit = Math.min((viewWidth * 0.85) / width, (viewHeight * 0.85) / height)
+  // Big sprites zoom out below 100% to the largest step that still fits.
+  const zoom =
+    fit >= 1 ? Math.min(64, Math.floor(fit)) : ([...ZOOMS].reverse().find((z) => z <= fit) ?? MIN_ZOOM)
   return {
     zoom,
     x: Math.round((viewWidth - width * zoom) / 2),
@@ -304,17 +334,43 @@ export function Canvas() {
 
       const hover = e.hover
       if (hover && !pan && !space && ['pencil', 'eraser', 'line'].includes(e.tool)) {
-        ctx.strokeStyle = 'rgba(255, 255, 255, 0.75)'
-        ctx.lineWidth = 1
         ctx.beginPath()
-        for (const [dx, dy] of brush(e.brushSize, e.roundBrush)) {
-          ctx.rect(
-            Math.round(x + (hover[0] + dx) * zoom) + 0.5,
-            Math.round(y + (hover[1] + dy) * zoom) + 0.5,
-            zoom - 1,
-            zoom - 1,
-          )
+        const cells = brush(e.brushSize, e.roundBrush)
+        if (zoom >= 4) {
+          for (const [dx, dy] of cells) {
+            ctx.rect(
+              Math.round(x + (hover[0] + dx) * zoom) + 0.5,
+              Math.round(y + (hover[1] + dy) * zoom) + 0.5,
+              Math.round(zoom) - 1,
+              Math.round(zoom) - 1,
+            )
+          }
+        } else {
+          // Too small to outline pixel by pixel: a box around the brush, never smaller than a fingertip can see.
+          const xs = cells.map(([dx]) => dx)
+          const ys = cells.map(([, dy]) => dy)
+          const left = x + (hover[0] + Math.min(...xs)) * zoom
+          const top = y + (hover[1] + Math.min(...ys)) * zoom
+          const w = (Math.max(...xs) - Math.min(...xs) + 1) * zoom
+          const h = (Math.max(...ys) - Math.min(...ys) + 1) * zoom
+          const grow = Math.max(0, (9 - Math.min(w, h)) / 2)
+          if (e.roundBrush) {
+            ctx.ellipse(left + w / 2, top + h / 2, w / 2 + grow, h / 2 + grow, 0, 0, Math.PI * 2)
+          } else {
+            ctx.rect(
+              Math.round(left - grow) + 0.5,
+              Math.round(top - grow) + 0.5,
+              Math.round(w + grow * 2),
+              Math.round(h + grow * 2),
+            )
+          }
         }
+        // Dark under light, so it shows on any colour.
+        ctx.lineWidth = 3
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)'
+        ctx.stroke()
+        ctx.lineWidth = 1
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.9)'
         ctx.stroke()
       }
 
@@ -426,6 +482,7 @@ export function Canvas() {
         secondary: ev.button === 2 || (ev.pointerType === 'pen' && (ev.buttons & 2) !== 0),
         shift: ev.shiftKey,
         alt: ev.altKey,
+        pressure: ev.pointerType === 'pen' ? ev.pressure : undefined,
       }
     }
 
@@ -492,7 +549,8 @@ export function Canvas() {
         fingers.set(ev.pointerId, [ev.clientX, ev.clientY])
         if (pinch && fingers.size >= 2) {
           const { distance, mid } = span()
-          const zoom = Math.min(128, Math.max(1, Math.round((pinch.zoom * distance) / pinch.distance)))
+          // Pinching follows the fingers smoothly instead of jumping between steps.
+          const zoom = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, (pinch.zoom * distance) / pinch.distance))
           const sx = (pinch.mid[0] - pinch.x) / pinch.zoom
           const sy = (pinch.mid[1] - pinch.y) / pinch.zoom
           editor.set('view', { zoom, x: mid[0] - sx * zoom, y: mid[1] - sy * zoom })

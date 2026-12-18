@@ -3,6 +3,24 @@ import { type ReactNode, useRef, useState, type WheelEvent } from 'react'
 import { SIDEWAYS, useMedia } from '@/hooks/useMedia'
 
 /** Lets a plain mouse wheel scroll a row that only scrolls sideways. */
+/** Sets which edges of a scrolling box fade, from whether there's more to scroll past them. */
+export function fadeEdges(el: HTMLElement) {
+  const more = el.scrollHeight - el.clientHeight - el.scrollTop
+  el.style.setProperty('--fade-top', el.scrollTop > 1 ? '12px' : '0px')
+  el.style.setProperty('--fade-bottom', more > 1 ? '16px' : '0px')
+}
+
+/** For a ref: fades a scrolling box's edges now and whenever its size or contents change. */
+export function fade(el: HTMLElement | null) {
+  if (!el) return
+  const update = () => fadeEdges(el)
+  const watch = new ResizeObserver(update)
+  watch.observe(el)
+  for (const child of el.children) watch.observe(child)
+  update()
+  return () => watch.disconnect()
+}
+
 export function wheelSideways(e: WheelEvent<HTMLElement>) {
   const row = e.currentTarget
   if (e.deltaY && !e.deltaX && row.scrollWidth > row.clientWidth) row.scrollLeft += e.deltaY
@@ -88,18 +106,29 @@ export function NumberField({
   className?: string
   label?: string
 }) {
+  // What's typed, while it's being typed: it can be empty or past the limits until the field is left.
+  const [draft, setDraft] = useState<string | null>(null)
+  const clamp = (n: number) => Math.min(max ?? n, Math.max(min ?? n, n))
   return (
     <label className={cx('flex items-center gap-1.5', className)}>
       {label && <span className="text-ink-400">{label}</span>}
       <input
         type="number"
-        value={value}
+        inputMode="numeric"
+        value={draft ?? value}
         min={min}
         max={max}
         onChange={(e) => {
+          setDraft(e.target.value)
           const n = Number(e.target.value)
-          if (Number.isFinite(n)) onChange(Math.min(max ?? n, Math.max(min ?? n, n)))
+          if (e.target.value.trim() !== '' && Number.isFinite(n)) onChange(clamp(n))
         }}
+        onBlur={() => {
+          if (draft !== null && (draft.trim() === '' || !Number.isFinite(Number(draft))))
+            onChange(min ?? value)
+          setDraft(null)
+        }}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
         className="h-7 w-14 rounded-lg border border-ink-600 bg-ink-900 px-2 text-ink-100 tabular-nums transition-colors outline-none focus:border-accent"
       />
       {suffix && <span className="text-ink-400">{suffix}</span>}
@@ -195,7 +224,7 @@ export function Sheet({
         onAnimationEnd={(e) => leaving && e.target === e.currentTarget && close()}
         style={pull ? { transform: `translateY(${pull.by}px)` } : undefined}
         className={cx(
-          'fixed z-40 flex flex-col glass',
+          'fixed z-40 flex flex-col overflow-hidden glass',
           !pull && 'transition-transform duration-200',
           sideways
             ? cx(
@@ -236,7 +265,11 @@ export function Sheet({
             <span className="h-1 w-10 rounded-full bg-ink-500" />
           </button>
         )}
-        <div className={cx('flex min-h-0 flex-col gap-2 overflow-y-auto p-2', !sideways && 'pt-0')}>
+        <div
+          ref={fade}
+          onScroll={(e) => fadeEdges(e.currentTarget)}
+          className={cx('flex min-h-0 flex-col gap-2 overflow-y-auto scroll-fade p-2', !sideways && 'pt-0')}
+        >
           {children}
         </div>
       </div>

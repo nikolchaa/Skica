@@ -5,7 +5,8 @@ import { canInstall, install } from '@/lib/install'
 import type { ToolId } from '@/lib/editor'
 import { fitView, zoomAt } from './Canvas'
 
-export type DialogName = 'new' | 'export' | 'canvas' | 'hwfetch' | 'shortcuts' | 'tile' | 'backups' | null
+export type DialogName =
+  'new' | 'export' | 'canvas' | 'hwfetch' | 'shortcuts' | 'tile' | 'backups' | 'pen' | 'rename' | null
 
 export interface Command {
   label: string
@@ -35,7 +36,9 @@ export function commands(open: (dialog: DialogName) => void) {
     hwfetch: { label: 'hwfetch logo…', keys: 'Ctrl+Shift+E', run: () => open('hwfetch') },
     exportLogo: { label: 'Save hwfetch logo', run: () => void exportLogo(e) },
     backups: { label: 'Backups…', run: () => open('backups') },
+    rename: { label: 'Rename…', keys: 'F2', run: () => open('rename') },
     closeTab: { label: 'Close tab', run: () => e.close(e.current) },
+    penSettings: { label: 'Pen pressure…', run: () => open('pen') },
     install: { label: 'Install app…', run: () => void install(), hidden: () => !canInstall() },
 
     undo: { label: 'Undo', keys: 'Ctrl+Z', run: () => e.undo(), enabled: () => e.history.canUndo },
@@ -206,6 +209,7 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
       'exportLogo',
       '-',
       'backups',
+      'rename',
       'closeTab',
       '-',
       'install',

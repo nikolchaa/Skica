@@ -17,6 +17,7 @@ import {
   Pipette,
   Plus,
   Redo2,
+  SlidersHorizontal,
   Slash,
   Square,
   SquareDashed,
@@ -145,7 +146,16 @@ export function hasOptions(tool: ToolId) {
 }
 
 /** The chosen tool's settings, laid out by whatever holds them. */
-export function ToolOptions({ transform = true }: { transform?: boolean }) {
+export function ToolOptions({
+  transform = true,
+  commands,
+  stacked = false,
+}: {
+  transform?: boolean
+  commands?: Commands
+  /** Laid out top to bottom, as in the floating tool settings. */
+  stacked?: boolean
+}) {
   const tool = useEditor((e) => e.tool)
   const size = useEditor((e) => e.brushSize)
   const round = useEditor((e) => e.roundBrush)
@@ -157,6 +167,7 @@ export function ToolOptions({ transform = true }: { transform?: boolean }) {
   const tolerance = useEditor((e) => e.tolerance)
   const contiguous = useEditor((e) => e.contiguous)
   const sampleAll = useEditor((e) => e.sampleAll)
+  const pressure = useEditor((e) => e.pressure)
 
   const brushed = tool === 'pencil' || tool === 'eraser' || tool === 'line'
   return (
@@ -202,6 +213,29 @@ export function ToolOptions({ transform = true }: { transform?: boolean }) {
             onClick={() => editor.set('mirrorY', !mirrorY)}
           />
         </div>
+      )}
+      {(tool === 'pencil' || tool === 'eraser') && (
+        <>
+          <span className={cx('shrink-0 border-white/10', stacked ? 'w-full border-t' : 'h-5 border-l')} />
+          <div className={cx('flex gap-2', stacked ? 'flex-col items-start' : 'items-center')}>
+            <Check checked={pressure} onChange={(v) => editor.set('pressure', v)}>
+              Pen pressure
+            </Check>
+            {commands && (
+              <button
+                type="button"
+                onClick={commands.penSettings.run}
+                className={cx(
+                  'flex h-7 items-center gap-1.5 rounded-lg px-2 text-ink-300 transition-colors hover:bg-ink-700 hover:text-ink-100',
+                  stacked && '-ml-2',
+                )}
+              >
+                <SlidersHorizontal size={14} strokeWidth={1.75} />
+                Adjust pressure
+              </button>
+            )}
+          </div>
+        </>
       )}
       {(tool === 'select' || tool === 'wand') && (
         <div className="flex shrink-0 rounded-md bg-ink-900 p-0.5">
@@ -312,7 +346,7 @@ export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanel
         <span className="hidden w-24 shrink-0 font-medium text-ink-100 sm:inline">
           {commands[tool].label}
         </span>
-        <ToolOptions />
+        <ToolOptions commands={commands} />
         {hint[tool] && !(tool === 'move' && transform) && (
           <span className="hidden text-ink-400 xl:inline">{hint[tool]}</span>
         )}
@@ -322,7 +356,7 @@ export function OptionsBar({ commands, onPanels }: { commands: Commands; onPanel
           <IconButton icon={Ghost} label="Onion skin (O)" active={onion} onClick={commands.onion.run} />
           <span className="mx-2 h-5 border-l border-white/8" />
           <IconButton icon={Minus} label="Zoom out (-)" onClick={commands.zoomOut.run} />
-          <span className="w-12 text-center text-ink-300 tabular-nums">{zoom * 100}%</span>
+          <span className="w-12 text-center text-ink-300 tabular-nums">{Math.round(zoom * 100)}%</span>
           <IconButton icon={Plus} label="Zoom in (+)" onClick={commands.zoomIn.run} />
           <IconButton icon={Maximize} label="Fit to window (0)" onClick={commands.fit.run} />
           <IconButton icon={Focus} label="Focus mode (F)" onClick={commands.focus.run} />

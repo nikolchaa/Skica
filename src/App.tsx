@@ -9,6 +9,8 @@ import {
   ExportDialog,
   HwfetchDialog,
   Leaving,
+  PenDialog,
+  RenameDialog,
   NewSpriteDialog,
   PasteDialog,
   ShortcutsDialog,
@@ -34,11 +36,12 @@ import { usePlayback } from '@/hooks/usePlayback'
 import { useShortcuts } from '@/hooks/useShortcuts'
 import { autosave, restore } from '@/lib/autosave'
 import { openAny } from '@/lib/files'
+import { keepSettings, loadSettings } from '@/lib/settings'
 import { editor } from '@/lib/store'
 
 // A phone's canvas has no room to spare for rulers; View brings them back.
 if (matchMedia(PHONE).matches) editor.rulers = false
-editor.focus = localStorage.getItem('skica.focus') === '1'
+loadSettings(editor, matchMedia(PHONE).matches)
 
 export function App() {
   const [dialog, setDialog] = useState<DialogName>(null)
@@ -84,7 +87,7 @@ export function App() {
     }
   }, [])
 
-  useEffect(() => localStorage.setItem('skica.focus', focus ? '1' : '0'), [focus])
+  useEffect(() => keepSettings(editor), [])
 
   const openPanel = (name: 'colours' | 'layers') => {
     if (phone) return setSheet(name)
@@ -124,7 +127,7 @@ export function App() {
           <Toast className="bottom-16" />
           <div className="absolute top-2 left-2 flex max-w-[calc(100%-6.5rem)] items-center gap-0.5 rounded-xl glass p-1">
             <MobileMenu commands={commands} />
-            <DocSwitcher onNew={newSprite} />
+            <DocSwitcher onNew={newSprite} onRename={() => openDialog('rename')} />
           </div>
           <div className="absolute top-2 right-2 flex items-center gap-0.5 rounded-xl glass p-1">
             <UndoRedo commands={commands} />
@@ -260,6 +263,8 @@ export function App() {
         {dialog === 'shortcuts' && <ShortcutsDialog close={close} commands={commands} />}
         {dialog === 'tile' && <TileDialog close={close} />}
         {dialog === 'backups' && <BackupsDialog close={close} />}
+        {dialog === 'pen' && <PenDialog close={close} />}
+        {dialog === 'rename' && <RenameDialog close={close} />}
         {incoming && <PasteDialog source={incoming} close={close} />}
       </Leaving.Provider>
       {dragging && (

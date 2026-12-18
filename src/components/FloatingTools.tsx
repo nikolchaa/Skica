@@ -209,7 +209,7 @@ export function FloatingTools({ commands }: { commands: Commands }) {
             )}
           >
             <ToolName commands={commands} />
-            <ToolOptions transform={false} />
+            <ToolOptions transform={false} commands={commands} stacked />
           </div>
         )}
       </div>

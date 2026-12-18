@@ -1,4 +1,4 @@
-import { ChevronDown, Plus, X } from 'lucide-react'
+import { ChevronDown, Pencil, Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useEditor } from '@/hooks/useEditor'
@@ -7,7 +7,7 @@ import { editor } from '@/lib/store'
 import { cx, IconButton } from './ui'
 
 /** The open documents as a list under the current one's name. */
-export function DocSwitcher({ onNew }: { onNew: () => void }) {
+export function DocSwitcher({ onNew, onRename }: { onNew: () => void; onRename: () => void }) {
   useEditor((e) => e.version)
   const list = usePresence()
   const [at, setAt] = useState<DOMRect | null>(null)
@@ -65,6 +65,16 @@ export function DocSwitcher({ onNew }: { onNew: () => void }) {
                     >
                       {name}
                     </button>
+                    {active && (
+                      <IconButton
+                        icon={Pencil}
+                        label={`Rename ${name}`}
+                        onClick={() => {
+                          list.hide()
+                          onRename()
+                        }}
+                      />
+                    )}
                     <IconButton icon={X} label={`Close ${name}`} onClick={() => editor.close(i)} />
                   </div>
                 )

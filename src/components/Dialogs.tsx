@@ -1,6 +1,7 @@
 import { Check as CheckIcon, Copy, FolderOpen, Save, Trash2, X } from 'lucide-react'
 import {
   createContext,
+  useCallback,
   type FormEvent,
   type ReactNode,
   useContext,
@@ -23,12 +24,14 @@ import {
 } from '@/lib/files'
 import { colorsOf, hardEdges, reduceColors, resample, toPalette } from '@/lib/image'
 import { MAX_COLORS } from '@/lib/io/hwfetch'
+import { brush as footprint, line } from '@/lib/draw'
+import { curveAt, DEFAULT_PRESSURE, type PressureSettings, PRESETS, stampSize } from '@/lib/pressure'
 import { Raster } from '@/lib/raster'
 import { Sprite } from '@/lib/sprite'
 import { editor } from '@/lib/store'
 import { fitView } from './Canvas'
 import type { Commands } from './commands'
-import { TerminalPreview } from './PreviewPanel'
+import { LOGO_LIMIT, TerminalPreview, TooBigForLogo } from './PreviewPanel'
 import { css } from './Toolbar'
 import { Button, Check, cx, IconButton, NumberField } from './ui'
 
@@ -136,7 +139,25 @@ const SIZES: [number, number, string][] = [
   [40, 40, 'hwfetch logo'],
 ]
 
+/** A name box that selects its text when it opens, so typing replaces it. */
+function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-ink-400">Name</span>
+      <input
+        autoFocus
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        onFocus={(e) => e.currentTarget.select()}
+        enterKeyHint="done"
+        className="h-10 w-full rounded-lg border border-ink-600 bg-ink-900 px-3 text-[15px] text-ink-100 outline-none focus:border-accent"
+      />
+    </label>
+  )
+}
+
 export function NewSpriteDialog({ close }: { close: () => void }) {
+  const [name, setName] = useState(() => editor.untitled())
   const [width, setWidth] = useState(editor.sprite.width)
   const [height, setHeight] = useState(editor.sprite.height)
   const [background, setBackground] = useState<'clear' | 'secondary'>('clear')
@@ -149,7 +170,7 @@ export function NewSpriteDialog({ close }: { close: () => void }) {
       cel.data.fill(editor.secondary)
       sprite.setCel(sprite.layers[0], sprite.frames[0], cel)
     }
-    editor.open(sprite, editor.untitled())
+    editor.open(sprite, name.trim() || editor.untitled())
     close()
   }
 
@@ -167,6 +188,7 @@ export function NewSpriteDialog({ close }: { close: () => void }) {
         </>
       }
     >
+      <NameField value={name} onChange={setName} />
       <div className="flex gap-4">
         <NumberField label="Width" value={width} min={1} max={2048} onChange={setWidth} suffix="px" />
         <NumberField label="Height" value={height} min={1} max={2048} onChange={setHeight} suffix="px" />
@@ -388,14 +410,23 @@ export function HwfetchDialog({ close }: { close: () => void }) {
   const match = useEditor((e) => e.sprite.match)
   const version = useEditor((e) => e.version)
   const [copied, setCopied] = useState(false)
+  const big = useEditor((e) => e.sprite.width > LOGO_LIMIT || e.sprite.height > LOGO_LIMIT)
   const result = useMemo(() => {
     void version
+    if (big) return { text: '', colors: [], warnings: [], error: null }
     try {
       return { ...logoText(editor), error: null }
     } catch (e) {
       return { text: '', colors: [], warnings: [], error: (e as Error).message }
     }
-  }, [version])
+  }, [version, big])
+
+  if (big)
+    return (
+      <Modal title="hwfetch logo" close={close} footer={<Button onClick={close}>Done</Button>}>
+        <TooBigForLogo />
+      </Modal>
+    )
 
   return (
     <Modal title="hwfetch logo" close={close} wide footer={<Button onClick={close}>Done</Button>}>
@@ -527,7 +558,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
       'bigger',
     ],
   ],
-  ['File', ['new', 'open', 'save', 'saveAs', 'export', 'hwfetch']],
+  ['File', ['new', 'open', 'save', 'saveAs', 'rename', 'export', 'hwfetch']],
   ['Edit', ['undo', 'redo', 'cut', 'copy', 'paste', 'pasteImage', 'clear', 'selectAll', 'deselect']],
   ['Rotate and flip', ['turnCw', 'turnCcw', 'turnFlipH', 'turnFlipV', 'transform']],
   [
@@ -823,6 +854,288 @@ export function BackupsDialog({ close }: { close: () => void }) {
           ))}
         </ul>
       )}
+    </Modal>
+  )
+}
+
+export function PenDialog({ close }: { close: () => void }) {
+  const on = useEditor((e) => e.pressure)
+  const s = useEditor((e) => e.pressureSettings)
+  const brush = useEditor((e) => e.brushSize)
+  const change = (next: Partial<PressureSettings>) => editor.set('pressureSettings', { ...s, ...next })
+  const preset = Object.entries(PRESETS).find(([, c]) =>
+    c.every((v, i) => Math.abs(v - s.curve[i]) < 0.005),
+  )?.[0]
+  const percent = (v: number) => `${Math.round(v * 100)}%`
+
+  return (
+    <Modal
+      title="Pen pressure"
+      close={close}
+      footer={
+        <>
+          <Button
+            onClick={() =>
+              editor.set('pressureSettings', { ...DEFAULT_PRESSURE, curve: [...DEFAULT_PRESSURE.curve] })
+            }
+          >
+            Reset
+          </Button>
+          <Button primary onClick={close}>
+            Done
+          </Button>
+        </>
+      }
+    >
+      <Check checked={on} onChange={(v) => editor.set('pressure', v)}>
+        Pressing harder draws bigger, up to the brush size ({brush} px)
+      </Check>
+      <div className={cx('space-y-4', !on && 'pointer-events-none opacity-40')}>
+        <Choice
+          value={preset ?? ''}
+          options={Object.keys(PRESETS).map((name) => [name, name] as [string, string])}
+          onChange={(name) => change({ curve: [...PRESETS[name as keyof typeof PRESETS]] })}
+        />
+        <CurveEditor settings={s} onChange={(curve) => change({ curve })} />
+        <Slider
+          label="Smallest brush"
+          value={s.min}
+          show={percent(s.min)}
+          onChange={(min) => change({ min, max: Math.max(min, s.max) })}
+        />
+        <Slider
+          label="Largest brush"
+          value={s.max}
+          show={percent(s.max)}
+          onChange={(max) => change({ max, min: Math.min(max, s.min) })}
+        />
+        <Slider
+          label="Ignore pressure below"
+          value={s.threshold}
+          max={0.9}
+          show={percent(s.threshold)}
+          onChange={(threshold) => change({ threshold, ceiling: Math.max(s.ceiling, threshold + 0.05) })}
+        />
+        <Slider
+          label="Full pressure at"
+          value={s.ceiling}
+          show={percent(s.ceiling)}
+          onChange={(ceiling) => change({ ceiling: Math.max(ceiling, s.threshold + 0.05) })}
+        />
+        <Slider
+          label="Smoothing"
+          value={s.smoothing}
+          max={0.9}
+          show={percent(s.smoothing)}
+          onChange={(smoothing) => change({ smoothing })}
+        />
+        <TestPad settings={s} brush={Math.max(brush, 8)} />
+      </div>
+    </Modal>
+  )
+}
+
+function Slider({
+  label,
+  value,
+  show,
+  onChange,
+  max = 1,
+}: {
+  label: string
+  value: number
+  show: string
+  onChange: (v: number) => void
+  max?: number
+}) {
+  return (
+    <label className="grid grid-cols-[9.5rem_1fr_3rem] items-center gap-3">
+      <span className="text-ink-300">{label}</span>
+      <input
+        type="range"
+        min={0}
+        max={max}
+        step={0.01}
+        value={value}
+        onChange={(e) => onChange(Number(e.target.value))}
+        className="accent-accent"
+      />
+      <span className="text-right text-ink-400 tabular-nums">{show}</span>
+    </label>
+  )
+}
+
+/** The curve from lightest to firmest press, with its two handles to drag. */
+function CurveEditor({
+  settings,
+  onChange,
+}: {
+  settings: PressureSettings
+  onChange: (curve: PressureSettings['curve']) => void
+}) {
+  const box = useRef<SVGSVGElement>(null)
+  const [held, setHeld] = useState<0 | 1 | null>(null)
+  const [x1, y1, x2, y2] = settings.curve
+  const S = 200
+  const at = (x: number, y: number) => [6 + x * S, 6 + (1 - y) * S] as const
+  const path = Array.from({ length: 41 }, (_, i) =>
+    at(i / 40, curveAt(i / 40, settings.curve)).join(','),
+  ).join(' ')
+  const move = (e: React.PointerEvent) => {
+    if (held === null || !box.current) return
+    const r = box.current.getBoundingClientRect()
+    const scale = (S + 12) / r.width
+    const x = Math.min(1, Math.max(0, ((e.clientX - r.left) * scale - 6) / S))
+    const y = Math.min(1, Math.max(0, 1 - ((e.clientY - r.top) * scale - 6) / S))
+    onChange(held === 0 ? [x, y, x2, y2] : [x1, y1, x, y])
+  }
+  const handle = (i: 0 | 1, x: number, y: number) => {
+    const [cx, cy] = at(x, y)
+    return (
+      <circle
+        cx={cx}
+        cy={cy}
+        r={7}
+        className="cursor-grab fill-ink-900 stroke-accent active:cursor-grabbing"
+        strokeWidth={2}
+        onPointerDown={(e) => {
+          e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId)
+          setHeld(i)
+        }}
+      />
+    )
+  }
+  const [ox, oy] = at(0, 0)
+  const [ex, ey] = at(1, 1)
+  return (
+    <div className="flex items-center gap-4">
+      <svg
+        ref={box}
+        viewBox={`0 0 ${S + 12} ${S + 12}`}
+        className="w-44 shrink-0 touch-none rounded-lg bg-ink-900"
+        onPointerMove={move}
+        onPointerUp={() => setHeld(null)}
+        onPointerCancel={() => setHeld(null)}
+      >
+        {[0.25, 0.5, 0.75].map((g) => (
+          <g key={g} className="stroke-white/6">
+            <line x1={at(g, 0)[0]} y1={oy} x2={at(g, 0)[0]} y2={ey} />
+            <line x1={ox} y1={at(0, g)[1]} x2={ex} y2={at(0, g)[1]} />
+          </g>
+        ))}
+        <line x1={ox} y1={oy} x2={at(x1, y1)[0]} y2={at(x1, y1)[1]} className="stroke-ink-500" />
+        <line x1={ex} y1={ey} x2={at(x2, y2)[0]} y2={at(x2, y2)[1]} className="stroke-ink-500" />
+        <polyline points={path} fill="none" className="stroke-accent" strokeWidth={2.5} />
+        {handle(0, x1, y1)}
+        {handle(1, x2, y2)}
+      </svg>
+      <p className="text-[12px] text-ink-400">
+        Left to right is how hard you press, bottom to top how big the brush gets. Drag the two handles to
+        bend it.
+      </p>
+    </div>
+  )
+}
+
+/** A strip to draw on with the pen, showing what the settings do. */
+function TestPad({ settings, brush }: { settings: PressureSettings; brush: number }) {
+  const ref = useRef<HTMLCanvasElement>(null)
+  const [reading, setReading] = useState<string | null>(null)
+  const felt = useRef(0)
+  const unit = 4
+  const last = useRef<[number, number] | null>(null)
+  // Drawn at the size it's shown, so pixels stay square however wide the window is.
+  const attach = useCallback((c: HTMLCanvasElement | null) => {
+    ref.current = c
+    if (!c) return
+    const fit = () => {
+      const dpr = window.devicePixelRatio || 1
+      const w = Math.round(c.clientWidth * dpr)
+      const h = Math.round(c.clientHeight * dpr)
+      if (c.width === w && c.height === h) return
+      c.width = w
+      c.height = h
+      c.getContext('2d')!.setTransform(dpr, 0, 0, dpr, 0, 0)
+    }
+    const watch = new ResizeObserver(fit)
+    watch.observe(c)
+    fit()
+    return () => watch.disconnect()
+  }, [])
+  const dab = (e: React.PointerEvent<HTMLCanvasElement>, start: boolean) => {
+    const c = ref.current
+    if (!c || !e.buttons) return
+    const pen = e.pointerType === 'pen'
+    const raw = pen ? e.pressure : 1
+    felt.current = start ? raw : felt.current + (raw - felt.current) * (1 - settings.smoothing)
+    const size = pen ? stampSize(felt.current, brush, settings) : brush
+    const r = c.getBoundingClientRect()
+    const ctx = c.getContext('2d')!
+    // In the pad's own pixels, each `unit` screen pixels square, like a zoomed-in sprite.
+    const cx = Math.floor((e.clientX - r.left) / unit)
+    const cy = Math.floor((e.clientY - r.top) / unit)
+    const from = start || !last.current ? ([cx, cy] as [number, number]) : last.current
+    ctx.fillStyle = '#4cc9f0'
+    const tip = footprint(size, editor.roundBrush)
+    line(from[0], from[1], cx, cy, (px, py) => {
+      for (const [dx, dy] of tip) ctx.fillRect((px + dx) * unit, (py + dy) * unit, unit, unit)
+    })
+    last.current = [cx, cy]
+    setReading(
+      e.pointerType === 'pen'
+        ? `Pressure ${Math.round(raw * 100)}% → ${size} of ${brush} px`
+        : 'That was not a pen, so the size stays as it is',
+    )
+  }
+  return (
+    <div className="space-y-1.5">
+      <canvas
+        ref={attach}
+        className="checker h-28 w-full touch-none rounded-lg"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId)
+          dab(e, true)
+        }}
+        onPointerMove={(e) => dab(e, false)}
+      />
+      <div className="flex items-center justify-between text-[12px] text-ink-400">
+        <span>{reading ?? 'Try it here with your pen'}</span>
+        <button
+          type="button"
+          className="text-ink-300 hover:text-ink-100"
+          onClick={() => {
+            const c = ref.current
+            c?.getContext('2d')!.clearRect(0, 0, c.clientWidth, c.clientHeight)
+            setReading(null)
+          }}
+        >
+          Clear
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export function RenameDialog({ close }: { close: () => void }) {
+  const [name, setName] = useState(editor.name)
+  return (
+    <Modal
+      title="Rename"
+      close={close}
+      onSubmit={() => {
+        editor.rename(name)
+        close()
+      }}
+      footer={
+        <>
+          <Button onClick={close}>Cancel</Button>
+          <Button type="submit" primary>
+            Rename
+          </Button>
+        </>
+      }
+    >
+      <NameField value={name} onChange={setName} />
     </Modal>
   )
 }

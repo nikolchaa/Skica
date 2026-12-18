@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { rgba } from './color'
+import { curveAt, DEFAULT_PRESSURE, PRESETS, stampSize } from './pressure'
 import { Editor } from './editor'
 import { Sprite } from './sprite'
 
@@ -368,5 +369,60 @@ describe('tabs', () => {
     e.close(0)
     expect(e.docs.length).toBe(1)
     expect(e.name).toBe('Untitled 1')
+  })
+})
+
+describe('pen pressure', () => {
+  const count = (e: Editor) => {
+    const cel = e.sprite.cel(e.layer, e.frame)!
+    let n = 0
+    for (let y = 0; y < e.sprite.height; y++) for (let x = 0; x < e.sprite.width; x++) if (cel.get(x, y)) n++
+    return n
+  }
+  const dab = (pressure?: number) => {
+    const e = new Editor()
+    e.set('brushSize', 8)
+    e.set('roundBrush', false)
+    e.pointerDown({ x: 16.5, y: 16.5, secondary: false, shift: false, alt: false, pressure })
+    e.pointerUp()
+    return e
+  }
+
+  it('grows the brush from one pixel to its size', () => {
+    expect(count(dab(0.05))).toBe(1)
+    expect(count(dab(0.5))).toBe(16)
+    expect(count(dab(1))).toBe(64)
+  })
+
+  it('leaves mice, fingers and the switched-off setting at full size', () => {
+    expect(count(dab())).toBe(64)
+    const e = new Editor()
+    e.set('brushSize', 8)
+    e.set('roundBrush', false)
+    e.set('pressure', false)
+    e.pointerDown({ x: 16.5, y: 16.5, secondary: false, shift: false, alt: false, pressure: 0.1 })
+    e.pointerUp()
+    expect(count(e)).toBe(64)
+  })
+})
+
+describe('pressure curve', () => {
+  it('bends soft and firm around a straight line', () => {
+    expect(curveAt(0.5, PRESETS.Linear)).toBeCloseTo(0.5)
+    expect(curveAt(0.5, PRESETS.Soft)).toBeGreaterThan(0.6)
+    expect(curveAt(0.5, PRESETS.Firm)).toBeLessThan(0.4)
+    expect(curveAt(1, PRESETS.Firm)).toBeCloseTo(1)
+  })
+
+  it('keeps between the lightest and firmest size, and ignores light touches', () => {
+    const s = { ...DEFAULT_PRESSURE, min: 0.5, max: 1, threshold: 0.2 }
+    expect(stampSize(0.1, 10, s)).toBe(5)
+    expect(stampSize(1, 10, s)).toBe(10)
+  })
+
+  it('reaches full size at the full pressure point', () => {
+    const s = { ...DEFAULT_PRESSURE, ceiling: 0.8 }
+    expect(stampSize(0.8, 10, s)).toBe(10)
+    expect(stampSize(0.4, 10, s)).toBe(5)
   })
 })

@@ -144,6 +144,16 @@
   background-color: var(--color-ink-500);
 }
 
+/* Content fades out at an edge only while there's more of it past that edge. */
+@utility scroll-fade {
+  mask-image: linear-gradient(
+    transparent,
+    #000 var(--fade-top, 0px),
+    #000 calc(100% - var(--fade-bottom, 0px)),
+    transparent
+  );
+}
+
 @utility no-scrollbar {
   scrollbar-width: none;
 

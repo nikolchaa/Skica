@@ -3,6 +3,7 @@ import { brush, constrain, ellipse, floodFill, line, rectangle } from './draw'
 import { type Change, History, patch } from './history'
 import { between, clip, Raster, type Rect, union } from './raster'
 import { composite } from './render'
+import { DEFAULT_PRESSURE, type PressureSettings, stampSize } from './pressure'
 import { combine, fromAlpha, type Mode, selected, type Selection, wand } from './selection'
 import { type Frame, type Layer, newFrame, newLayer, Sprite, type Tag, uid } from './sprite'
 
@@ -71,6 +72,8 @@ export interface Pointer {
   secondary: boolean
   shift: boolean
   alt: boolean
+  /** How hard a pen presses, from 0 to 1; left out for mice and fingers. */
+  pressure?: number
 }
 
 export interface Floating {
@@ -140,6 +143,12 @@ export class Editor {
   primary: Color = rgba(76, 201, 240)
   secondary: Color = rgba(15, 17, 21)
   brushSize = 1
+  /** Whether a pen's pressure sets the brush size, from one pixel up to `brushSize`. */
+  pressure = true
+  pressureSettings: PressureSettings = { ...DEFAULT_PRESSURE, curve: [...DEFAULT_PRESSURE.curve] }
+  /** The size the brush is stamping at right now, and the pressure it came from after smoothing. */
+  private stamp = 1
+  private felt = 0
   roundBrush = true
   pixelPerfect = true
   fillShapes = false
@@ -1178,7 +1187,7 @@ export class Editor {
 
   private plot(stroke: Stroke, x: number, y: number, color: Color) {
     const raster = stroke.raster
-    for (const [px, py] of this.points(x, y, this.brushSize)) {
+    for (const [px, py] of this.points(x, y, this.stamp)) {
       if (!raster.inside(px, py) || !this.allowed(px, py)) continue
       raster.set(px, py, color)
       stroke.rect = union(stroke.rect, { x: px, y: py, w: 1, h: 1 })
@@ -1206,7 +1215,18 @@ export class Editor {
     trail.splice(trail.length - 2, 1)
   }
 
+  private press(p: Pointer, start: boolean) {
+    if (!this.pressure || p.pressure === undefined || p.pressure <= 0) {
+      this.stamp = this.brushSize
+      return
+    }
+    const smoothing = this.pressureSettings.smoothing
+    this.felt = start ? p.pressure : this.felt + (p.pressure - this.felt) * (1 - smoothing)
+    this.stamp = stampSize(this.felt, this.brushSize, this.pressureSettings)
+  }
+
   pointerDown(p: Pointer) {
+    this.press(p, true)
     const x = Math.floor(p.x)
     const y = Math.floor(p.y)
     const color = p.secondary ? this.secondary : this.primary
@@ -1317,6 +1337,7 @@ export class Editor {
     const stroke = this.stroke
     if (stroke) {
       if (stroke.last[0] === x && stroke.last[1] === y) return
+      this.press(p, false)
       this.segment(stroke, x, y)
       this.emit(stroke.rect ?? undefined)
       return

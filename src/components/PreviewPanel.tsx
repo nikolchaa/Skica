@@ -54,7 +54,9 @@ function SpritePreview({ version }: { version: number }) {
       const canvas = ref.current
       if (!canvas) return
       const { width, height } = editor.sprite
-      const scale = Math.max(1, Math.min(8, Math.floor(232 / Math.max(width, height))))
+      // Whole steps when the sprite is small enough to grow; big ones shrink to fit.
+      const fit = 232 / Math.max(width, height)
+      const scale = fit >= 1 ? Math.min(8, Math.floor(fit)) : fit
       canvas.width = width
       canvas.height = height
       canvas.style.width = `${width * scale}px`
@@ -214,7 +216,31 @@ function charWidth() {
 }
 
 /** The logo beside lines like hwfetch's, filling the width it's given. */
+/** Beyond this, a logo would be far wider than a terminal has room for beside the system details. */
+export const LOGO_LIMIT = 64
+
+export function TooBigForLogo() {
+  const width = useEditor((e) => e.sprite.width)
+  const height = useEditor((e) => e.sprite.height)
+  return (
+    <div className="space-y-1 rounded-md bg-ink-950 p-3 text-[12px] text-ink-400">
+      <p className="text-ink-200">
+        Too big for an hwfetch logo at {width} × {height}
+      </p>
+      <p>
+        hwfetch draws two pixels per character, so logos look best up to 40 × 40 and the preview stops at{' '}
+        {LOGO_LIMIT} × {LOGO_LIMIT}. Sprite → Canvas size or Scale brings it down.
+      </p>
+    </div>
+  )
+}
+
 export function TerminalPreview({ version }: { version: number }) {
+  const big = useEditor((e) => e.sprite.width > LOGO_LIMIT || e.sprite.height > LOGO_LIMIT)
+  return big ? <TooBigForLogo /> : <LogoPreview version={version} />
+}
+
+function LogoPreview({ version }: { version: number }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const box = useRef<HTMLDivElement>(null)
   const { platform, light } = useSyncExternalStore(settings.subscribe, settings.get)
