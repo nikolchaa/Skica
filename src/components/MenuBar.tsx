@@ -1,21 +1,23 @@
 import { Check as CheckIcon } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { useEditor } from '@/hooks/useEditor'
-import { type Commands, MENUS } from './commands'
-import { cx } from './ui'
+import { type Commands, MENUS, shown } from './commands'
+import { cx, wheelSideways } from './ui'
 
 export function MenuBar({ commands }: { commands: Commands }) {
   const [open, setOpen] = useState<number | null>(null)
   const ref = useRef<HTMLElement>(null)
   const [at, setAt] = useState<DOMRect | null>(null)
+  // Set while the open menu fades away; switching to another menu skips it.
+  const [leaving, setLeaving] = useState(false)
   useEditor((e) => e.version)
 
   useEffect(() => {
     if (open === null) return
     const close = (ev: PointerEvent) => {
-      if (!ref.current?.contains(ev.target as Node)) setOpen(null)
+      if (!ref.current?.contains(ev.target as Node)) setLeaving(true)
     }
-    const escape = (ev: KeyboardEvent) => ev.key === 'Escape' && setOpen(null)
+    const escape = (ev: KeyboardEvent) => ev.key === 'Escape' && setLeaving(true)
     window.addEventListener('pointerdown', close)
     window.addEventListener('keydown', escape)
     return () => {
@@ -27,7 +29,8 @@ export function MenuBar({ commands }: { commands: Commands }) {
   return (
     <nav
       ref={ref}
-      className="flex h-9 shrink-0 items-center gap-1 overflow-x-auto border-b border-ink-700 bg-ink-850 px-2"
+      onWheel={wheelSideways}
+      className="no-scrollbar flex h-10 shrink-0 items-center gap-0.5 overflow-x-auto px-2.5"
     >
       <span className="mr-2 flex items-center gap-1.5 pl-1 font-semibold tracking-tight text-ink-100">
         <img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" className="size-4" />
@@ -38,31 +41,41 @@ export function MenuBar({ commands }: { commands: Commands }) {
           <button
             type="button"
             onClick={(e) => {
+              if (open === i && !leaving) return setLeaving(true)
               setAt(e.currentTarget.getBoundingClientRect())
-              setOpen(open === i ? null : i)
+              setLeaving(false)
+              setOpen(i)
             }}
             onPointerEnter={(e) => {
-              if (open === null) return
+              if (open === null || leaving) return
               setAt(e.currentTarget.getBoundingClientRect())
               setOpen(i)
             }}
             className={cx(
-              'h-7 rounded-md px-2.5 text-ink-300 hover:bg-ink-700 hover:text-ink-100',
-              open === i && 'bg-ink-700 text-ink-100',
+              'h-7 rounded-lg px-2.5 text-ink-300 transition-colors hover:bg-ink-800 hover:text-ink-100',
+              open === i && !leaving && 'bg-ink-700 text-ink-100',
             )}
           >
             {menu.label}
           </button>
           {open === i && (
             <div
-              className="fixed z-50 max-h-[80dvh] min-w-56 overflow-y-auto rounded-lg border border-ink-600 bg-ink-800 py-1 shadow-2xl shadow-black/50"
+              onAnimationEnd={(e) => {
+                if (e.target !== e.currentTarget || !leaving) return
+                setOpen(null)
+                setLeaving(false)
+              }}
+              className={cx(
+                'fixed z-50 max-h-[80dvh] min-w-56 origin-top-left overflow-y-auto rounded-xl glass p-1',
+                leaving ? 'animate-pop-out' : 'animate-pop',
+              )}
               style={{
                 top: (at?.bottom ?? 36) + 2,
                 left: Math.min(at?.left ?? 0, window.innerWidth - 232),
               }}
             >
-              {menu.items.map((id, n) => {
-                if (id === '-') return <div key={n} className="my-1 border-t border-ink-700" />
+              {shown(menu.items, commands).map((id, n) => {
+                if (id === '-') return <div key={n} className="mx-2 my-1 border-t border-white/6" />
                 const c = commands[id]
                 const enabled = c.enabled ? c.enabled() : true
                 const checked = c.checked?.()
@@ -72,10 +85,10 @@ export function MenuBar({ commands }: { commands: Commands }) {
                     type="button"
                     disabled={!enabled}
                     onClick={() => {
-                      setOpen(null)
+                      setLeaving(true)
                       c.run()
                     }}
-                    className="flex h-7 w-full items-center gap-2 px-3 text-left text-ink-200 hover:bg-accent-soft hover:text-ink-100 disabled:text-ink-500 disabled:hover:bg-transparent"
+                    className="flex h-7 w-full items-center gap-2 rounded-lg px-2.5 text-left text-ink-200 hover:bg-accent-soft hover:text-ink-100 disabled:text-ink-500 disabled:hover:bg-transparent"
                   >
                     <span className="w-3.5">
                       {checked && <CheckIcon size={13} className="text-accent" />}

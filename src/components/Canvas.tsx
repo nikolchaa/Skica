@@ -9,8 +9,6 @@ import { editor } from '@/lib/store'
 const ZOOMS = [1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 64, 96, 128]
 
 /** The canvas area's size in CSS pixels, for zooming from menus and keys. */
-export const viewport = { width: 0, height: 0 }
-
 export function fitView(viewWidth: number, viewHeight: number) {
   const { width, height } = editor.sprite
   const zoom = Math.max(
@@ -46,6 +44,10 @@ function paint(target: OffscreenCanvas, raster: Raster) {
 
 const RULER = 18
 
+// Shared by every canvas a layout puts up, so switching layouts keeps the zoom and the sprite where it was.
+const fitted = new WeakSet<object>()
+let origin: { x: number; y: number } | null = null
+
 const ROTATE =
   "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='24' height='24'><path d='M6 14a7 7 0 1 1 3 5' fill='none' stroke='white' stroke-width='4'/><path d='M6 14a7 7 0 1 1 3 5' fill='none' stroke='black' stroke-width='2'/><path d='M2 12l4 3 3-4' fill='none' stroke='black' stroke-width='2'/></svg>\") 12 12, alias"
 
@@ -76,7 +78,6 @@ export function Canvas() {
     let ants = 0
     let width = 0
     let height = 0
-    const fitted = new WeakSet<object>()
     let space = false
     let pan: { x: number; y: number; vx: number; vy: number } | null = null
     let wheel = 0
@@ -235,7 +236,7 @@ export function Canvas() {
         }
         ctx.stroke()
       }
-      if (e.rulers) {
+      if (e.rulersShown) {
         ctx.lineWidth = 1
         ctx.strokeStyle = 'rgba(255, 79, 216, 0.85)'
         for (const g of s.guides) if (g.id !== guide?.id) line(g.axis, g.at)
@@ -317,7 +318,7 @@ export function Canvas() {
         ctx.stroke()
       }
 
-      if (e.rulers) {
+      if (e.rulersShown) {
         ctx.fillStyle = '#14161b'
         ctx.fillRect(0, 0, width, RULER)
         ctx.fillRect(0, 0, RULER, height)
@@ -385,17 +386,22 @@ export function Canvas() {
 
     const resize = new ResizeObserver(() => {
       const rect = wrap.getBoundingClientRect()
+      // A canvas on its way out of the page measures nothing; it mustn't speak for the one replacing it.
+      if (!rect.width || !rect.height) return
       const dpr = window.devicePixelRatio || 1
       const first = !width
       width = rect.width
       height = rect.height
-      viewport.width = width
-      viewport.height = height
+      editor.area = { width, height }
       canvas.width = Math.round(width * dpr)
       canvas.height = Math.round(height * dpr)
       canvas.style.width = `${width}px`
       canvas.style.height = `${height}px`
-      if (first) fitted.delete(editor.sprite)
+      if (first && origin && fitted.has(editor.sprite)) {
+        const v = editor.view
+        editor.view = { ...v, x: v.x + origin.x - rect.left, y: v.y + origin.y - rect.top }
+      }
+      origin = { x: rect.left, y: rect.top }
       schedule()
     })
     resize.observe(wrap)
@@ -443,7 +449,7 @@ export function Canvas() {
       } catch {
         // Not a pointer the browser is tracking.
       }
-      if (editor.rulers && ev.button === 0) {
+      if (editor.rulersShown && ev.button === 0) {
         const [mx, my] = local(ev)
         const marker = markerAt(mx, my)
         if (marker !== undefined) {
@@ -568,7 +574,7 @@ export function Canvas() {
     }
     const unmark = (ev: MouseEvent) => {
       const rect = canvas.getBoundingClientRect()
-      const marker = editor.rulers ? markerAt(ev.clientX - rect.left, ev.clientY - rect.top) : undefined
+      const marker = editor.rulersShown ? markerAt(ev.clientX - rect.left, ev.clientY - rect.top) : undefined
       if (marker) editor.removeGuide(marker.id)
     }
 

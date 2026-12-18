@@ -14,7 +14,6 @@ export function PreviewPanel({ onLogo }: { onLogo: () => void }) {
   return (
     <Panel
       title="Preview"
-      className="border-b-0"
       actions={
         <>
           <button

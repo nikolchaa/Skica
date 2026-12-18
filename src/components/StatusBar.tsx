@@ -19,7 +19,7 @@ export function StatusBar() {
 
   const inside = hover && hover[0] >= 0 && hover[1] >= 0 && hover[0] < width && hover[1] < height
   return (
-    <div className="flex h-6 shrink-0 items-center gap-5 border-t border-ink-700 bg-ink-850 px-3 text-[12px] text-ink-400 tabular-nums">
+    <div className="flex h-7 shrink-0 items-center gap-5 px-4 text-[12px] text-ink-500 tabular-nums">
       <span className="w-20">{inside ? `${hover[0]}, ${hover[1]}` : '–'}</span>
       <span>
         {width} × {height}

@@ -1,7 +1,9 @@
 import { exportLogo, openFile, pasteImage, saveProject, shareClipboard } from '@/lib/files'
 import { editor } from '@/lib/store'
+import { PHONE } from '@/hooks/useMedia'
+import { canInstall, install } from '@/lib/install'
 import type { ToolId } from '@/lib/editor'
-import { fitView, viewport, zoomAt } from './Canvas'
+import { fitView, zoomAt } from './Canvas'
 
 export type DialogName = 'new' | 'export' | 'canvas' | 'hwfetch' | 'shortcuts' | 'tile' | 'backups' | null
 
@@ -11,6 +13,8 @@ export interface Command {
   run: () => void
   enabled?: () => boolean
   checked?: () => boolean
+  /** Left out of the menus where it means nothing. */
+  hidden?: () => boolean
 }
 
 const tool = (id: ToolId, label: string, keys: string): Command => ({
@@ -32,6 +36,7 @@ export function commands(open: (dialog: DialogName) => void) {
     exportLogo: { label: 'Save hwfetch logo', run: () => void exportLogo(e) },
     backups: { label: 'Backups…', run: () => open('backups') },
     closeTab: { label: 'Close tab', run: () => e.close(e.current) },
+    install: { label: 'Install app…', run: () => void install(), hidden: () => !canInstall() },
 
     undo: { label: 'Undo', keys: 'Ctrl+Z', run: () => e.undo(), enabled: () => e.history.canUndo },
     redo: { label: 'Redo', keys: 'Ctrl+Y', run: () => e.redo(), enabled: () => e.history.canRedo },
@@ -128,17 +133,25 @@ export function commands(open: (dialog: DialogName) => void) {
     tileSize: { label: 'Tile grid size…', run: () => open('tile') },
     rulers: { label: 'Rulers and guides', run: () => e.set('rulers', !e.rulers), checked: () => e.rulers },
     centre: { label: 'Centre lines', run: () => e.set('centre', !e.centre), checked: () => e.centre },
+    focus: {
+      label: 'Focus mode',
+      keys: 'F',
+      // A phone always has its floating controls.
+      hidden: () => matchMedia(PHONE).matches,
+      run: () => !matchMedia(PHONE).matches && e.set('focus', !e.focus),
+      checked: () => e.focus,
+    },
     clearGuides: {
       label: 'Clear guides',
       run: () => e.clearGuides(),
       enabled: () => e.sprite.guides.length > 0,
     },
-    zoomIn: { label: 'Zoom in', keys: '+', run: () => zoomAt(1, viewport.width / 2, viewport.height / 2) },
-    zoomOut: { label: 'Zoom out', keys: '-', run: () => zoomAt(-1, viewport.width / 2, viewport.height / 2) },
+    zoomIn: { label: 'Zoom in', keys: '+', run: () => zoomAt(1, e.area.width / 2, e.area.height / 2) },
+    zoomOut: { label: 'Zoom out', keys: '-', run: () => zoomAt(-1, e.area.width / 2, e.area.height / 2) },
     fit: {
       label: 'Fit to window',
       keys: '0',
-      run: () => e.set('view', fitView(viewport.width, viewport.height)),
+      run: () => e.set('view', fitView(e.area.width, e.area.height)),
     },
 
     shortcuts: { label: 'Keyboard shortcuts', keys: '?', run: () => open('shortcuts') },
@@ -194,6 +207,8 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
       '-',
       'backups',
       'closeTab',
+      '-',
+      'install',
     ],
   },
   {
@@ -259,6 +274,8 @@ export const MENUS: { label: string; items: (keyof Commands | '-')[] }[] = [
       'zoomIn',
       'zoomOut',
       'fit',
+      '-',
+      'focus',
     ],
   },
   { label: 'Help', items: ['shortcuts'] },
@@ -279,4 +296,10 @@ export function keyName(ev: KeyboardEvent) {
   if (ev.shiftKey && !['+', '?', '{', '}'].includes(key)) parts.push('Shift')
   parts.push(key === '=' ? '+' : key === 'Backspace' ? 'Delete' : key)
   return parts.join('+')
+}
+
+/** A menu's items without the ones hidden here, and without the separators that would leave. */
+export function shown(items: (keyof Commands | '-')[], commands: Commands) {
+  const kept = items.filter((id) => id === '-' || !commands[id].hidden?.())
+  return kept.filter((id, i) => id !== '-' || (i > 0 && i < kept.length - 1 && kept[i - 1] !== '-'))
 }

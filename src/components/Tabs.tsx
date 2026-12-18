@@ -2,7 +2,7 @@ import { Plus, X } from 'lucide-react'
 import { useState } from 'react'
 import { useEditor } from '@/hooks/useEditor'
 import { editor } from '@/lib/store'
-import { cx, IconButton } from './ui'
+import { cx, IconButton, wheelSideways } from './ui'
 
 /** One tab per open document. Double-click renames, middle-click closes. */
 export function Tabs({ onNew }: { onNew: () => void }) {
@@ -10,7 +10,10 @@ export function Tabs({ onNew }: { onNew: () => void }) {
   const [renaming, setRenaming] = useState<string | null>(null)
 
   return (
-    <div className="flex h-8 shrink-0 items-end gap-0.5 overflow-x-auto border-b border-ink-700 bg-ink-900 px-2">
+    <div
+      onWheel={wheelSideways}
+      className="no-scrollbar flex h-9 shrink-0 items-center gap-1 overflow-x-auto px-2.5"
+    >
       {editor.docs.map((doc, i) => {
         const active = i === editor.current
         const name = active ? editor.name : doc.name
@@ -27,10 +30,10 @@ export function Tabs({ onNew }: { onNew: () => void }) {
             }}
             onAuxClick={(e) => e.button === 1 && editor.close(i)}
             className={cx(
-              'group flex h-7 max-w-52 shrink-0 cursor-default items-center gap-1.5 rounded-t-md border border-b-0 pr-1 pl-3',
+              'group flex h-7 max-w-52 shrink-0 cursor-default items-center gap-1.5 rounded-lg pr-1 pl-3 transition-colors',
               active
-                ? 'border-ink-700 bg-ink-850 text-ink-100'
-                : 'border-transparent text-ink-400 hover:bg-ink-850/60 hover:text-ink-200',
+                ? 'bg-ink-850 text-ink-100 shadow-[inset_0_0_0_1px_rgb(255_255_255/0.06)]'
+                : 'text-ink-400 hover:bg-ink-850/70 hover:text-ink-200',
             )}
           >
             {renaming === doc.id ? (
@@ -64,7 +67,7 @@ export function Tabs({ onNew }: { onNew: () => void }) {
                 editor.close(i)
               }}
               className={cx(
-                'grid size-5 place-items-center rounded text-ink-400 hover:bg-ink-700 hover:text-ink-100',
+                'grid size-5 place-items-center rounded-md text-ink-400 transition hover:bg-ink-700 hover:text-ink-100',
                 !active && 'opacity-0 group-hover:opacity-100',
               )}
             >
@@ -73,9 +76,7 @@ export function Tabs({ onNew }: { onNew: () => void }) {
           </div>
         )
       })}
-      <span className="self-center">
-        <IconButton icon={Plus} label="New sprite" onClick={onNew} />
-      </span>
+      <IconButton icon={Plus} label="New sprite" onClick={onNew} />
     </div>
   )
 }

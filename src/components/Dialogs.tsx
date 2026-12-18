@@ -1,5 +1,14 @@
 import { Check as CheckIcon, Copy, FolderOpen, Save, Trash2, X } from 'lucide-react'
-import { type FormEvent, type ReactNode, useEffect, useMemo, useRef, useState } from 'react'
+import {
+  createContext,
+  type FormEvent,
+  type ReactNode,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react'
 import { useEditor } from '@/hooks/useEditor'
 import { type Backup, deleteBackup, listBackups, openBackup } from '@/lib/autosave'
 import { toHex } from '@/lib/color'
@@ -17,11 +26,14 @@ import { MAX_COLORS } from '@/lib/io/hwfetch'
 import { Raster } from '@/lib/raster'
 import { Sprite } from '@/lib/sprite'
 import { editor } from '@/lib/store'
-import { fitView, viewport } from './Canvas'
+import { fitView } from './Canvas'
 import type { Commands } from './commands'
 import { TerminalPreview } from './PreviewPanel'
 import { css } from './Toolbar'
 import { Button, Check, cx, IconButton, NumberField } from './ui'
+
+/** Whether the open dialog is on its way out, and what to call once it has gone. */
+export const Leaving = createContext({ leaving: false, gone: () => {} })
 
 function Modal({
   title,
@@ -38,6 +50,7 @@ function Modal({
   onSubmit?: () => void
   wide?: boolean
 }) {
+  const { leaving, gone } = useContext(Leaving)
   useEffect(() => {
     const escape = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return
@@ -55,25 +68,30 @@ function Modal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-6"
+      className={cx(
+        'fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[2px] sm:p-6',
+        leaving ? 'animate-fade-out' : 'animate-fade',
+      )}
       onPointerDown={(e) => e.target === e.currentTarget && close()}
     >
       <form
         onSubmit={submit}
         role="dialog"
         aria-label={title}
+        onAnimationEnd={(e) => e.target === e.currentTarget && leaving && gone()}
         className={cx(
-          'flex max-h-full w-full flex-col rounded-xl border border-ink-600 bg-ink-800 shadow-2xl shadow-black/60',
+          'flex max-h-full w-full flex-col rounded-2xl glass',
+          leaving ? 'animate-pop-out' : 'animate-pop',
           wide ? 'max-w-3xl' : 'max-w-md',
         )}
       >
-        <header className="flex h-11 shrink-0 items-center justify-between border-b border-ink-700 pr-2 pl-4">
+        <header className="flex h-11 shrink-0 items-center justify-between border-b border-white/6 pr-2 pl-4">
           <h2 className="font-semibold text-ink-100">{title}</h2>
           <IconButton icon={X} label="Close" onClick={close} />
         </header>
         <div className="min-h-0 space-y-4 overflow-y-auto p-4">{children}</div>
         {footer && (
-          <footer className="flex shrink-0 justify-end gap-2 border-t border-ink-700 px-4 py-3">
+          <footer className="flex shrink-0 justify-end gap-2 border-t border-white/6 px-4 py-3">
             {footer}
           </footer>
         )}
@@ -196,7 +214,7 @@ export function CanvasSizeDialog({ close }: { close: () => void }) {
 
   const apply = () => {
     editor.resizeCanvas(width, height, anchor[0], anchor[1])
-    editor.set('view', fitView(viewport.width, viewport.height))
+    editor.set('view', fitView(editor.area.width, editor.area.height))
     close()
   }
 
@@ -516,7 +534,7 @@ const GROUPS: [string, (keyof Commands)[]][] = [
     'Frames and layers',
     ['newFrame', 'duplicateFrame', 'previousFrame', 'nextFrame', 'play', 'onion', 'newLayer', 'mergeDown'],
   ],
-  ['View', ['zoomIn', 'zoomOut', 'fit', 'grid']],
+  ['View', ['zoomIn', 'zoomOut', 'fit', 'grid', 'focus']],
 ]
 
 export function ShortcutsDialog({ close, commands }: { close: () => void; commands: Commands }) {

@@ -159,6 +159,10 @@ export class Editor {
   rulers = true
   tileGrid = false
   centre = false
+  /** The phone's floating controls around a canvas that fills the window. */
+  focus = false
+  /** The canvas's size on screen, for fitting the sprite and zooming around its middle. */
+  area = { width: 0, height: 0 }
   tolerance = 0
   contiguous = true
   sampleAll = false
@@ -361,6 +365,11 @@ export class Editor {
 
   get frame(): Frame {
     return this.sprite.frames[this.frameIndex]
+  }
+
+  /** Rulers give way to the floating controls of focus mode. */
+  get rulersShown() {
+    return this.rulers && !this.focus
   }
 
   set<K extends keyof this>(key: K, value: this[K]) {

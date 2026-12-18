@@ -141,7 +141,7 @@ export function ColorPanel() {
               editor.set(slot, c)
             }
           }}
-          className="h-7 w-full rounded-md border border-ink-600 bg-ink-850 px-2 font-mono text-ink-100 outline-none focus:border-accent"
+          className="h-7 w-full rounded-lg border border-ink-600 bg-ink-900 px-2 font-mono text-ink-100 outline-none focus:border-accent"
         />
       </div>
     </Panel>
